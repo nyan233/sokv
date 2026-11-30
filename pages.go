@@ -21,7 +21,7 @@ const (
 	pageOverflow
 )
 
-var pageMagic = []byte("SOKVPG02")
+var pageMagic = []byte("SOKVPG03")
 var checksumTable = crc32.MakeTable(crc32.Castagnoli)
 var ErrCorrupt = errors.New("sokv: corrupt storage")
 var errMissingPage = errors.New("sokv: missing page")

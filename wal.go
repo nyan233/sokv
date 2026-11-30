@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,7 +26,7 @@ const (
 )
 const logHeaderSize = 96
 
-var walMagic = []byte("SOKVWAL2")
+var walMagic = []byte("SOKVWAL3")
 
 type logRecord struct {
 	Kind                                         uint8
@@ -72,7 +73,9 @@ func decodeLog(b []byte) (logRecord, error) {
 }
 
 type wal struct {
+	ioMu          sync.RWMutex // record reads versus bank rotation
 	mu            sync.Mutex
+	base          uint64
 	file          *directio.File
 	records       []logRecord
 	locations     []logLocation
@@ -97,8 +100,9 @@ type logLocation struct {
 
 func logMetadata(r logRecord) logRecord { r.Key = nil; r.Data = nil; return r }
 
-func openWAL(f *directio.File, delay time.Duration) (*wal, error) {
-	w := &wal{file: f, changed: make(chan struct{}), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), delay: delay, unflushed: make(map[uint64][]byte)}
+func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, error) {
+	base := anchor.Base
+	w := &wal{file: f, base: base, last: base - 1, offset: walBankHeaderSize, changed: make(chan struct{}), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), delay: delay, unflushed: make(map[uint64][]byte)}
 	size, err := f.Size()
 	if err != nil {
 		return nil, err
@@ -147,6 +151,9 @@ func openWAL(f *directio.File, delay time.Duration) (*wal, error) {
 		w.locations = append(w.locations, logLocation{w.offset, length})
 		w.last = r.LSN
 		w.offset += int64(length)
+	}
+	if w.last < anchor.Checkpoint {
+		return nil, fmt.Errorf("%w: published WAL checkpoint is missing", ErrCorrupt)
 	}
 	if size != w.offset {
 		if err = f.Truncate(w.offset); err != nil {
@@ -213,13 +220,15 @@ func (w *wal) flush(lsn uint64) error {
 	}
 }
 func (w *wal) record(lsn uint64) (logRecord, error) {
+	w.ioMu.RLock()
+	defer w.ioMu.RUnlock()
 	w.mu.Lock()
-	if lsn == 0 || lsn > uint64(len(w.records)) {
+	if lsn < w.base || lsn > w.last {
 		w.mu.Unlock()
 		return logRecord{}, ErrCorrupt
 	}
 	b := w.unflushed[lsn]
-	loc := w.locations[lsn-1]
+	loc := w.locations[lsn-w.base]
 	w.mu.Unlock()
 	if b == nil {
 		b = directio.Aligned(loc.length)
@@ -236,7 +245,67 @@ func (w *wal) record(lsn uint64) (logRecord, error) {
 func (w *wal) metadata() []logRecord {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return append([]logRecord(nil), w.records...)
+	return slices.Clone(w.records)
+}
+
+// rotate runs at the exclusive maintenance barrier after all log records and
+// data pages have been forced. LSNs never change when the physical prefix moves.
+func (w *wal) rotate(files *walFiles, keep uint64, hook func(string)) error {
+	w.ioMu.Lock()
+	defer w.ioMu.Unlock()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.err != nil {
+		return w.err
+	}
+	if keep < w.base || keep > w.last || w.last != w.durable || len(w.pending) != 0 {
+		return fmt.Errorf("%w: unsafe WAL rotation", ErrCorrupt)
+	}
+	a := walAnchor{Generation: files.anchor.Generation + 1, Base: keep, Bank: 1 - files.anchor.Bank, Checkpoint: w.last}
+	if a.Generation == 0 {
+		return errors.New("WAL generation exhausted")
+	}
+	dest := files.banks[a.Bank]
+	if err := dest.Truncate(0); err != nil {
+		return err
+	}
+	if err := writeAligned(dest, storageHeader(bankMagic, a), 0); err != nil {
+		return err
+	}
+	cut := int(keep - w.base)
+	from := w.locations[cut].offset
+	size := w.offset - from
+	for copied := int64(0); copied < size; {
+		b := directio.Aligned(int(min(int64(1024*1024), size-copied)))
+		n, err := w.file.ReadAt(b, from+copied).Wait()
+		if err != nil {
+			return err
+		}
+		if n != len(b) {
+			return io.ErrUnexpectedEOF
+		}
+		if err = writeAligned(dest, b, walBankHeaderSize+copied); err != nil {
+			return err
+		}
+		copied += int64(n)
+		hook("copy")
+	}
+	if err := dest.Sync(); err != nil {
+		return err
+	}
+	hook("bank-synced")
+	if err := files.publish(a); err != nil {
+		return err
+	}
+	hook("published")
+	w.records = slices.Clone(w.records[cut:])
+	w.locations = slices.Clone(w.locations[cut:])
+	for i := range w.locations {
+		w.locations[i].offset += walBankHeaderSize - from
+	}
+	w.base, w.file = keep, dest
+	w.offset, w.nextOffset = walBankHeaderSize+size, walBankHeaderSize+size
+	return files.reclaimInactive()
 }
 func (w *wal) run() {
 	defer close(w.done)

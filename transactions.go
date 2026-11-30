@@ -70,6 +70,9 @@ func (tx *Transaction) Get(key []byte) ([]byte, bool, error) {
 	}
 	tx.db.checkpointMu.RLock()
 	defer tx.db.checkpointMu.RUnlock()
+	if e := tx.check(); e != nil {
+		return nil, false, e
+	}
 	snapshot := tx.db.readClock()
 	head, e := tx.db.tree.head(key)
 	if e != nil {
@@ -94,7 +97,7 @@ func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 		creator := binary.LittleEndian.Uint64(p.payload)
 		previous := binary.LittleEndian.Uint64(p.payload[8:])
 		state := tx.db.status(creator)
-		if creator == tx.id || (state.State == "committed" && state.Commit <= snapshot) {
+		if p.payload[25] == 1 || creator == tx.id || (state.State == "committed" && state.Commit <= snapshot) {
 			if p.payload[24] != 0 {
 				return nil, false, nil
 			}
@@ -156,6 +159,9 @@ func (tx *Transaction) write(key, value []byte, deleted bool) ([]byte, bool, err
 	}
 	tx.db.checkpointMu.RLock()
 	defer tx.db.checkpointMu.RUnlock()
+	if e := tx.check(); e != nil {
+		return nil, false, e
+	}
 	head, e := tx.db.tree.head(key)
 	if e != nil {
 		return nil, false, tx.fail(e)
@@ -205,6 +211,9 @@ func (tx *Transaction) Scan(start, end []byte) ([]KeyValue, error) {
 	}
 	tx.db.checkpointMu.RLock()
 	defer tx.db.checkpointMu.RUnlock()
+	if e := tx.check(); e != nil {
+		return nil, e
+	}
 	snapshot := tx.db.readClock()
 	heads, e := tx.db.tree.scan(start, end)
 	if e != nil {
@@ -232,6 +241,10 @@ func (tx *Transaction) Commit() error {
 		return errors.Join(e, tx.rollback())
 	}
 	tx.db.checkpointMu.RLock()
+	if e := tx.check(); e != nil {
+		tx.db.checkpointMu.RUnlock()
+		return errors.Join(e, tx.rollback())
+	}
 	defer tx.db.checkpointMu.RUnlock()
 	if !tx.readOnly {
 		lsn, e := tx.db.wal.add(logRecord{Kind: logCommit, Tx: tx.id, Prev: tx.last})
@@ -280,6 +293,15 @@ func (tx *Transaction) rollback() error {
 	if tx.readOnly {
 		tx.finish("aborted", 0)
 		return nil
+	}
+	// A failed bank publication may already be durable. Only restart can choose
+	// the authoritative WAL; never append rollback/commit records to either bank.
+	tx.db.stateMu.Lock()
+	fatal := tx.db.fatal
+	tx.db.stateMu.Unlock()
+	if fatal != nil {
+		tx.finish("aborted", 0)
+		return fatal
 	}
 	undo := tx.last
 	abort, e := tx.db.wal.add(logRecord{Kind: logAbort, Tx: tx.id, Prev: tx.last})

@@ -50,6 +50,15 @@ func (b *BTreeDisk[K, V]) Close() error {
 	return db.Close()
 }
 
+// Vacuum reclaims version history, reusable pages, and the obsolete WAL prefix.
+func (b *BTreeDisk[K, V]) Vacuum() (VacuumStats, error) {
+	db, err := b.engine()
+	if err != nil {
+		return VacuumStats{}, err
+	}
+	return db.Vacuum()
+}
+
 type TxOption struct {
 	IsWriteTx bool
 	Isolation Isolation

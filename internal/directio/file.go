@@ -99,7 +99,7 @@ func (f *File) Size() (int64, error) {
 	return f.b.size()
 }
 
-// Truncate is only valid during exclusive initialization/recovery, before submissions.
+// Truncate requires exclusive ownership and all previously submitted I/O drained.
 func (f *File) Truncate(n int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

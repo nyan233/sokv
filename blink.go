@@ -15,6 +15,8 @@ type blinkTree struct {
 	pool       *bufferPool
 	root       atomic.Uint64
 	next       atomic.Uint64
+	freeMu     sync.Mutex
+	free       []uint64
 	splits     sync.Mutex // structural changes only; ordinary readers/writers remain concurrent
 	compare    func([]byte, []byte) int
 	splitCount atomic.Uint64
@@ -24,6 +26,14 @@ func (t *blinkTree) search(p *diskPage, key []byte) (int, bool) {
 	return slices.BinarySearchFunc(p.keys, key, t.compare)
 }
 func (t *blinkTree) alloc() (uint64, error) {
+	t.freeMu.Lock()
+	if n := len(t.free); n != 0 {
+		id := t.free[n-1]
+		t.free = t.free[:n-1]
+		t.freeMu.Unlock()
+		return id, nil
+	}
+	t.freeMu.Unlock()
 	id := t.next.Add(1) - 1
 	if id > uint64((1<<63-1)/PageSize) {
 		return 0, fmt.Errorf("page address overflow")
@@ -291,7 +301,7 @@ type keyHead struct {
 }
 
 func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) {
-	// No merging/recycling: right links remain valid throughout a concurrent scan.
+	// Tree pages are not merged; version recycling waits for the statement barrier.
 	f, p, e := t.atLevel(start, 0)
 	if e != nil {
 		return nil, e

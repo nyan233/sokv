@@ -27,7 +27,7 @@ func artifactDir(t testing.TB) string {
 	return p
 }
 func testConfig(dir string) Config {
-	return Config{RootDir: dir, Name: "db", BufferPoolPages: 64, QueueDepth: 32, GroupCommitDelay: time.Microsecond, FlushInterval: time.Hour}
+	return Config{RootDir: dir, Name: "db", BufferPoolPages: 64, QueueDepth: 32, GroupCommitDelay: time.Microsecond, FlushInterval: time.Hour, VacuumInterval: -1}
 }
 func openTest(t testing.TB, c Config) *DB {
 	t.Helper()
@@ -127,6 +127,7 @@ func TestMVCCRollbackReopenAndOverflow(t *testing.T) {
 func longKey(i int) []byte { return []byte(fmt.Sprintf("%08d-%0500d", i, i)) }
 func TestConcurrentWritersSplitAndScan(t *testing.T) {
 	c := testConfig(artifactDir(t))
+	c.VacuumInterval = 20 * time.Millisecond
 	c.BufferPoolPages = 128
 	c.FlushInterval = time.Millisecond
 	db := openTest(t, c)
@@ -354,9 +355,10 @@ func TestRecoverInterruptedBLinkSplit(t *testing.T) {
 	for _, cut := range cuts {
 		t.Run(fmt.Sprint(cut), func(t *testing.T) {
 			c := testConfig(artifactDir(t))
-			f, e := directio.Open(filepath.Join(c.RootDir, "db.wal"), 32)
+			files, e := openWALFiles(filepath.Join(c.RootDir, "db"), 32, true)
 			must(t, e)
-			var off int64
+			f := files.banks[0]
+			off := int64(walBankHeaderSize)
 			for _, r := range records[:cut] {
 				b := encodeLog(r)
 				n, e := f.WriteAt(b, off).Wait()
@@ -367,7 +369,7 @@ func TestRecoverInterruptedBLinkSplit(t *testing.T) {
 				off += int64(n)
 			}
 			must(t, f.Sync())
-			must(t, f.Close())
+			must(t, files.close())
 			recovered := openTest(t, c)
 			tx := beginTest(t, recovered, ReadCommitted, false)
 			for i := range 28 {
@@ -562,10 +564,10 @@ func TestTornTailAndInteriorCorruption(t *testing.T) {
 			must(t, e)
 			if interior {
 				b := directio.Aligned(4096)
-				_, e = f.ReadAt(b, 0).Wait()
+				_, e = f.ReadAt(b, walBankHeaderSize).Wait()
 				must(t, e)
 				b[100] ^= 0xff
-				_, e = f.WriteAt(b, 0).Wait()
+				_, e = f.WriteAt(b, walBankHeaderSize).Wait()
 				must(t, e)
 			} else {
 				size, e := f.Size()
@@ -631,15 +633,16 @@ func TestVariableKeySizesAndRollbackAfterSplit(t *testing.T) {
 
 func TestRecoverInterruptedInitialization(t *testing.T) {
 	c := testConfig(artifactDir(t))
-	f, e := directio.Open(filepath.Join(c.RootDir, "db.wal"), 32)
+	files, e := openWALFiles(filepath.Join(c.RootDir, "db"), 32, true)
+	f := files.banks[0]
 	must(t, e)
 	page, e := encodePage(&diskPage{kind: pageLeaf, id: 1, lsn: 1})
 	must(t, e)
 	b := encodeLog(logRecord{Kind: logSystem, LSN: 1, Page: 1, Data: page})
-	_, e = f.WriteAt(b, 0).Wait()
+	_, e = f.WriteAt(b, walBankHeaderSize).Wait()
 	must(t, e)
 	must(t, f.Sync())
-	must(t, f.Close())
+	must(t, files.close())
 	db := openTest(t, c)
 	tx := beginTest(t, db, ReadCommitted, false)
 	putTest(t, tx, []byte("initialized"), []byte("ok"))

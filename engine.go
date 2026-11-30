@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,7 +32,7 @@ var (
 	ErrorKeyNotFound = errors.New("sokv: key not found")
 )
 
-// Config creates a new-format database in RootDir/Name.{data,wal}. Old prototype
+// Config creates a new-format database in RootDir/Name.{data,wal,wal.alt,control}. Old prototype
 // files are not migrated or overwritten. All data and WAL I/O bypasses OS caching.
 type Config struct {
 	RootDir          string
@@ -39,6 +41,10 @@ type Config struct {
 	QueueDepth       int
 	GroupCommitDelay time.Duration
 	FlushInterval    time.Duration
+	// VacuumInterval defaults to one minute; a negative value disables automatic reclamation.
+	VacuumInterval time.Duration
+	// MaxWALBytes triggers earlier reclamation; active writers may pin a larger log.
+	MaxWALBytes int64
 	// Compatibility knobs: converted to page counts if BufferPoolPages is unset.
 	MaxPageCacheSize         int
 	MaxFreeListPageCacheSize int
@@ -52,11 +58,16 @@ type checkpoint struct {
 	Transactions  map[uint64]txState
 	Dirty         map[uint64]uint64
 	NextTx, Clock uint64
+	NextPage      uint64
+	FreePages     []uint64
 }
 
 type DB struct {
-	config        Config
-	wal           *wal
+	config   Config
+	wal      *wal
+	walFiles *walFiles
+	// vacuumHook is a crash-test seam, set only before admitting maintenance.
+	vacuumHook    func(string)
 	pool          *bufferPool
 	tree          *blinkTree
 	locks         *lockManager
@@ -100,6 +111,15 @@ func Open(config Config) (db *DB, err error) {
 	if config.FlushInterval == 0 {
 		config.FlushInterval = 100 * time.Millisecond
 	}
+	if config.VacuumInterval == 0 {
+		config.VacuumInterval = time.Minute
+	}
+	if config.MaxWALBytes == 0 {
+		config.MaxWALBytes = 64 * 1024 * 1024
+	}
+	if config.MaxWALBytes < 0 {
+		return nil, errors.New("negative MaxWALBytes")
+	}
 	if config.GroupCommitDelay < 0 || config.FlushInterval < 0 {
 		return nil, errors.New("negative duration")
 	}
@@ -110,22 +130,31 @@ func Open(config Config) (db *DB, err error) {
 	if err != nil {
 		return nil, err
 	}
-	log, err := directio.Open(filepath.Join(config.RootDir, config.Name+".wal"), config.QueueDepth)
+	size, err := data.Size()
 	if err != nil {
 		data.Close()
 		return nil, err
 	}
-	w, err := openWAL(log, config.GroupCommitDelay)
+	files, err := openWALFiles(filepath.Join(config.RootDir, config.Name), config.QueueDepth, size == 0)
 	if err != nil {
 		data.Close()
-		log.Close()
 		return nil, err
 	}
-	db = &DB{config: config, wal: w, locks: newLockManager(), states: make(map[uint64]txState), stop: make(chan struct{}), stopped: make(chan struct{})}
+	w, err := openWAL(files.banks[files.anchor.Bank], files.anchor, config.GroupCommitDelay)
+	if err != nil {
+		data.Close()
+		files.close()
+		return nil, err
+	}
+	db = &DB{config: config, wal: w, walFiles: files, locks: newLockManager(), states: make(map[uint64]txState), stop: make(chan struct{}), stopped: make(chan struct{})}
 	db.pool = newBufferPool(data, w, config.BufferPoolPages)
 	db.tree = &blinkTree{pool: db.pool, compare: bytes.Compare}
-	if err = db.recover(); err != nil {
+	if err = db.recover(); err == nil {
+		err = files.reclaimInactive()
+	}
+	if err != nil {
 		w.close()
+		files.close()
 		data.Close()
 		return nil, err
 	}
@@ -134,16 +163,41 @@ func Open(config Config) (db *DB, err error) {
 }
 func (db *DB) background() {
 	defer close(db.stopped)
-	ticker := time.NewTicker(db.config.FlushInterval)
+	period := db.config.FlushInterval
+	if db.config.VacuumInterval > 0 {
+		period = min(period, db.config.VacuumInterval, time.Second)
+	}
+	ticker := time.NewTicker(period)
+	lastVacuum := time.Now()
+	lastFlush := lastVacuum
 	defer ticker.Stop()
 	for {
 		select {
 		case <-db.stop:
 			return
 		case <-ticker.C:
-			if err := db.pool.flush(); err != nil {
-				db.poison(err)
-				return
+			if db.config.VacuumInterval > 0 && time.Since(lastVacuum) >= min(db.config.VacuumInterval, time.Second) {
+				db.wal.mu.Lock()
+				size := db.wal.nextOffset
+				db.wal.mu.Unlock()
+				if time.Since(lastVacuum) >= db.config.VacuumInterval || size >= db.config.MaxWALBytes {
+					_, err := db.Vacuum()
+					if err != nil {
+						if !errors.Is(err, ErrClosed) {
+							db.poison(err)
+						}
+						return
+					}
+					lastVacuum = time.Now()
+					lastFlush = lastVacuum // Vacuum already forced all dirty pages.
+				}
+			}
+			if time.Since(lastFlush) >= db.config.FlushInterval {
+				if err := db.pool.flush(); err != nil {
+					db.poison(err)
+					return
+				}
+				lastFlush = time.Now()
 			}
 		}
 	}
@@ -225,12 +279,13 @@ func (db *DB) Checkpoint() error {
 		db.stateMu.Unlock()
 		return e
 	}
-	c := checkpoint{Transactions: make(map[uint64]txState, len(db.states)), NextTx: db.nextTx, Clock: db.clock}
-	for id, s := range db.states {
-		c.Transactions[id] = s
-	}
+	c := checkpoint{Transactions: maps.Clone(db.states), NextTx: db.nextTx, Clock: db.clock}
 	db.stateMu.Unlock()
 	c.Dirty = db.pool.dirtyTable()
+	c.NextPage = db.tree.next.Load()
+	db.tree.freeMu.Lock()
+	c.FreePages = slices.Clone(db.tree.free)
+	db.tree.freeMu.Unlock()
 	b, e := json.Marshal(c)
 	if e != nil {
 		return e
@@ -249,11 +304,11 @@ func (db *DB) Close() error {
 		db.closing = true
 		db.stateMu.Unlock()
 		db.active.Wait()
-		db.checkpointMu.Lock()
-		defer db.checkpointMu.Unlock()
 		close(db.stop)
 		<-db.stopped
-		db.closeErr = errors.Join(db.pool.flush(), db.wal.close(), db.pool.file.Close())
+		db.checkpointMu.Lock()
+		defer db.checkpointMu.Unlock()
+		db.closeErr = errors.Join(db.pool.flush(), db.wal.close(), db.walFiles.close(), db.pool.file.Close())
 		db.stateMu.Lock()
 		db.closeErr = errors.Join(db.closeErr, db.fatal)
 		db.stateMu.Unlock()
@@ -262,20 +317,31 @@ func (db *DB) Close() error {
 }
 
 type Stats struct {
+	FreePages                                                                       int
+	WALBytes                                                                        int64
+	WALGeneration, FirstLSN, LastLSN                                                uint64
 	CachedPages, BufferCapacity                                                     int
 	CacheHits, CacheMisses, Evictions, TreeSplits, LogRecords, DurableLSN, LogSyncs uint64
 }
 
 func (db *DB) Stats() Stats {
+	db.checkpointMu.RLock()
+	defer db.checkpointMu.RUnlock()
 	db.pool.mu.Lock()
 	s := Stats{CachedPages: len(db.pool.frames), BufferCapacity: db.pool.capacity, CacheHits: db.pool.hits, CacheMisses: db.pool.misses, Evictions: db.pool.evictions}
 	db.pool.mu.Unlock()
 	db.wal.mu.Lock()
-	s.LogRecords = db.wal.last
+	s.LogRecords = uint64(len(db.wal.records))
+	s.FirstLSN, s.LastLSN = db.wal.base, db.wal.last
+	s.WALBytes = db.wal.nextOffset
+	s.WALGeneration = db.walFiles.anchor.Generation
 	s.DurableLSN = db.wal.durable
 	s.LogSyncs = db.wal.syncs
 	db.wal.mu.Unlock()
 	s.TreeSplits = db.tree.splitCount.Load()
+	db.tree.freeMu.Lock()
+	s.FreePages = len(db.tree.free)
+	db.tree.freeMu.Unlock()
 	return s
 }
 
@@ -288,6 +354,7 @@ func (db *DB) recover() error {
 	next := uint64((size + PageSize - 1) / PageSize)
 	dirty := make(map[uint64]uint64)
 	start := 0
+	free := make(map[uint64]bool)
 	for i, r := range records {
 		if r.Kind == logSystem || r.Kind == logUpdate || r.Kind == logCLR {
 			next = max(next, r.Page+1)
@@ -306,6 +373,14 @@ func (db *DB) recover() error {
 			db.clock = c.Clock
 			dirty = c.Dirty
 			start = i + 1
+			next = max(next, c.NextPage)
+			clear(free)
+			for _, id := range c.FreePages {
+				if id == 0 || id >= c.NextPage || free[id] {
+					return fmt.Errorf("%w: checkpoint free list", ErrCorrupt)
+				}
+				free[id] = true
+			}
 		}
 	}
 	if db.states == nil {
@@ -319,6 +394,7 @@ func (db *DB) recover() error {
 	for _, r := range records[start:] {
 		db.nextTx = max(db.nextTx, r.Tx)
 		if r.Kind == logSystem || r.Kind == logUpdate || r.Kind == logCLR {
+			delete(free, r.Page)
 			if _, ok := dirty[r.Page]; !ok {
 				dirty[r.Page] = r.LSN
 			}
@@ -429,6 +505,7 @@ func (db *DB) recover() error {
 		}
 		db.tree.root.Store(binary.LittleEndian.Uint64(meta.payload))
 	}
+	db.tree.free = slices.Sorted(maps.Keys(free))
 	// Finish interrupted structural actions before admitting new transactions.
 	if e = db.tree.repairSplits(); e != nil {
 		return e
