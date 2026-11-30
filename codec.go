@@ -1,8 +1,10 @@
 package sokv
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 )
 
 var (
@@ -18,7 +20,7 @@ type Codec[T any] interface {
 type BytesCodec struct{}
 
 func (b BytesCodec) Unmarshal(data []byte, v *[]byte) error {
-	*v = data
+	*v = bytes.Clone(data)
 	return nil
 }
 
@@ -29,6 +31,9 @@ func (b BytesCodec) Marshal(v *[]byte) ([]byte, error) {
 type Uint64Codec struct{}
 
 func (u Uint64Codec) Unmarshal(data []byte, v *uint64) error {
+	if len(data) != 8 {
+		return fmt.Errorf("uint64 codec: expected 8 bytes, got %d", len(data))
+	}
 	*v = binary.BigEndian.Uint64(data)
 	return nil
 }

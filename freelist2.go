@@ -1,3 +1,6 @@
+//go:build ignore
+
+// Archived pre-B-link implementation; retained during the format migration.
 package sokv
 
 import (
@@ -5,9 +8,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"github.com/nyan233/sokv/internal/sys"
 	"os"
 	"slices"
+
+	"github.com/nyan233/sokv/internal/sys"
 )
 
 type freelist2Pos struct {

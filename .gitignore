@@ -23,7 +23,6 @@ profile.cov
 # Go workspace file
 go.work
 go.work.sum
-go.sum
 
 # env file
 .env
@@ -31,3 +30,7 @@ go.sum
 # Editor/IDE
 .idea/
 .vscode/
+
+# Database files
+*.data
+*.wal
