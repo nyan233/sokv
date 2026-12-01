@@ -4,13 +4,21 @@ The v04 format uses fixed 8 KiB pages, 4 KiB direct-I/O alignment and CRC32C. It
 
 ## Transaction contract
 
-There is one transaction model, with no SQL isolation-level selector. `Begin(ctx, readOnly)` captures the current committed clock. Every later Get/Scan in that transaction sees that Begin snapshot plus its own uncommitted inserts, updates and tombstones. Other transactions' later commits remain invisible. Closing the transaction releases its snapshot, even if it never performed a read.
+There is one snapshot model, with no SQL isolation-level selector. `Begin(ctx, readOnly)` captures the current committed clock and defaults to pessimistic conflict control. `BeginWithOptions(ctx, TransactionOptions{Concurrency: Optimistic})` selects optimistic control per transaction; both modes can coexist in one DB. Every later Get/Scan sees the Begin snapshot plus the transaction's own uncommitted inserts, updates and tombstones. Other transactions' later commits remain invisible. Closing the transaction releases its snapshot, even if it never performed a read.
 
 Readers acquire neither transaction key locks nor page writer latches. Each buffer frame atomically publishes an immutable decoded page view. A writer constructs and logs a replacement before publishing it; existing readers may finish with the previous view. A cache miss still needs I/O, and buffer capacity, cache bookkeeping and storage barriers can cause waits. This is not a claim of end-to-end lock freedom.
 
-Writers hold exclusive per-key locks until commit/rollback. The lock table has 64 independent shards. Wait-die breaks cycles between multi-key writers: an older transaction can wait, a younger conflicting writer returns ErrConflict. After obtaining a key lock, the writer rejects an existing committed head newer than its Begin snapshot, preventing a stale snapshot from overwriting a later commit. Retry the entire transaction after ErrConflict. Different-key writers can execute concurrently. Changes in one leaf serialize briefly on its page latch; writers descend through immutable parent views without latching those parents. Structural changes still use one structural mutex.
+Pessimistic transactions acquire exclusive key locks on Put/Delete/GetForUpdate. Optimistic transactions keep a private write set, coalesce repeated changes to a key, and overlay it on Get/Scan results. GetForUpdate registers a dependency in optimistic mode, without acquiring a key lock at read time. Ordinary Get/Scan never register dependencies in either mode. GetForUpdate requires a writable transaction and protects missing point keys as well as present ones; it does not protect a range.
 
-This is snapshot isolation with write-conflict checking, not SQL serializability. Transactions updating different keys can both commit after reading each other's old values (write skew). No range read locks block concurrent insertion: an old scan simply does not see later commits.
+At optimistic Commit, collect the union of protected and written keys, acquire their locks in byte order, and validate every head before applying any private write. Validation rejects a committed head newer than Begin, including blind writes and deletion intents for absent keys. It compares commit versions, not value equality: changing a value back or inserting then deleting still conflicts. The registered Begin snapshot prevents vacuum from discarding the newer head/tombstone or freezing away its commit timestamp before validation. A transaction with protected reads but no writes still validates them.
+
+Both modes share a 64-shard lock table and hold acquired locks through commit publication or completed rollback. This closes the gap between validation and publication, including mixed-mode conflicts and vacuum. Wait-die breaks multi-key cycles: an older transaction can wait, a younger conflicting writer returns ErrConflict; context cancellation interrupts waiting. A pessimistic transaction also validates the head against Begin after acquiring each key lock. No checkpoint barrier is held while waiting for keys. Different-key writers can execute concurrently. Changes in one leaf serialize briefly on its page latch; writers descend through immutable parent views without latching those parents. Structural changes still use one structural mutex.
+
+ErrConflict dooms the transaction. Commit rolls it back and closes it; after an earlier operation fails, the caller must Close/Rollback or Commit to release resources. The caller decides whether to start a new transaction. The library never replays user callbacks or rolls back external side effects. The typed facade exposes the same choice through TxOption.Concurrency and Tx.GetForUpdate.
+
+This remains snapshot isolation with optional explicit point-read protection, not automatic SQL serializability. Transactions updating different keys can both commit after ordinary cross-reads (write skew). Protecting the cross-key dependencies with GetForUpdate makes at least one conflicting transaction fail in either mode. No range read locks block concurrent insertion: an old scan simply does not see later commits, and two transactions may each insert into the same previously empty range.
+
+Optimistic preparation consumes memory proportional to the final private values and explicit dependencies; there is no total write-set cap or spill path yet. Commit requires sorting and per-key locking/validation, then applies writes and forces WAL while retaining those locks. It is not constant-time validation or a guarantee of short lock duration for large commits.
 
 ## Modules and page publication
 
@@ -19,7 +27,7 @@ This is snapshot isolation with write-conflict checking, not SQL serializability
 | `internal/directio` | aligned buffers, native submission/completion, exclusive handles, durability barriers |
 | `pages.go`, `buffer.go` | fixed disk pages, immutable atomic views, bounded CLOCK cache, WAL-before-data |
 | `blink.go` | high keys/right siblings at every level, logical key/head updates, split propagation |
-| `transactions.go`, `locking.go`, `epochs.go` | Begin snapshots, own writes, conflict control, reader lifetime |
+| `transactions.go`, `optimistic.go`, `locking.go`, `epochs.go` | Begin snapshots, private writes, explicit dependencies, conflict control, reader lifetime |
 | `wal.go`, `wal_files.go`, `wal_recycle.go` | compressed full-image redo, group force, bank publication and recycling |
 | `vacuum.go`, `engine.go` | online version pruning, delayed reuse, checkpoints, ARIES restart |
 
@@ -41,6 +49,8 @@ Full images and checkpoint payloads are compressed with DEFLATE BestSpeed only w
 
 Commit forces its WAL record, not data pages (NO-FORCE). The buffer pool may flush uncommitted pages (STEAL), but first forces WAL through each pageLSN. Group commit combines pending aligned frames into a write and one durability barrier. Background data writes batch pages; newer versions of a flushed frame remain dirty. Busy latches are skipped to avoid a flusher/splitter pin cycle. Dirty-page capture also accounts for evictions in flight before deciding which WAL can be recycled.
 
+Optimistic Begin and private updates append no WAL. After successful validation, Commit writes logBegin before materializing any shared version, then uses the same update/CLR/commit machinery as pessimistic transactions. An operation-sized checkpoint barrier covers each materialized update, so checkpoints and WAL recycling can occur between updates of a large commit while retaining its undo chain. Validation failure discards private state; cancellation or failure after partial application undoes the applied updates. A durability failure after submitting logCommit remains ErrCommitUnknown and requires reopening/recovery. No new disk fields or log types are required; the format remains v04.
+
 A checkpoint briefly excludes writer operations while recording transaction states, dirty-page recLSNs and the remaining free list. Existing reader operations do not take that barrier. Reader closure can make checkpoint transaction information conservatively stale; restart safely ends such no-write transactions.
 
 ## Online MVCC reclamation
@@ -51,7 +61,7 @@ A checkpoint briefly excludes writer operations while recording transaction stat
 4. Append and force a bounded reclaim record before publishing reusable IDs to the allocator. Allocation uses free pages before extending the data file. Checkpoints persist the current free list; analysis replays subsequent reclaim/allocation records in order.
 5. Restart, before admitting transactions, sweeps unreachable orphan allocations left by interrupted operations and persists the resulting free list. This restart sweep is offline; runtime pruning does not globally stop readers or writers.
 
-Long-lived readers hold back version reclamation, as required for Begin snapshots. They do not hold back WAL recycling by themselves because their versions live in data pages. Active writers additionally pin their undo log chains. Runtime GC currently scans the tree and materializes a key list, so its work/memory can be substantial on large databases; bounded incremental scheduling and packed version storage remain open improvements. Data-file length is not reduced; space is reused internally.
+Long-lived snapshots hold back version reclamation. Read-only and still-private optimistic transactions do not hold back WAL recycling because they have no undo chains; their snapshot versions live in data pages. Pessimistic transactions and optimistic commits that have started materializing writes pin their undo log chains. Runtime GC currently scans the tree and materializes a key list, so its work/memory can be substantial on large databases; bounded incremental scheduling and packed version storage remain open improvements. Data-file length is not reduced; space is reused internally.
 
 ## Online WAL recycling
 
@@ -64,6 +74,8 @@ On open, choose the newest valid control slot and require an exact bank-header m
 ## Validation limits
 
 Tests cover Begin snapshots across commits/vacuum, own writes/deletes, stale-writer conflicts, different-key and different-leaf progress, reads while page/checkpoint writer latches are deliberately held, writes during paused bulk WAL copying, cold-page publication, compressed redo round trips, bounded-cache concurrency, rollback, torn tails, control corruption, interrupted splits and seven reclamation crash phases. Physical power cuts and device-cache faults are not simulated. Linux/Windows cross-compilation is not native runtime validation, and no measured NVMe throughput target is claimed.
+
+Mode-specific tests cover mixed-mode write skew with and without explicit protection, missing-key dependencies, blind-write conflicts, unprotected range insertion, ABA across vacuum, private-write WAL retention, a paused validation/publication interval, lock-wait cancellation, rollback after a partially applied optimistic commit has been flushed/checkpointed, callback non-replay, and crash/repeated recovery before, during and after optimistic materialization. The concurrent snapshot/writer/vacuum workload alternates both transaction modes.
 
 ## Primary references
 

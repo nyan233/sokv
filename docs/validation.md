@@ -2,6 +2,16 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
+## Per-transaction concurrency update — 2026-12-01
+
+The selectable Pessimistic/Optimistic implementation passed `go test -race -count=1 -timeout 5m ./...` (engine package: 42.609 seconds), `go vet ./...`, and compilation of every package's tests for Linux amd64, Linux arm64 and Windows amd64 with cgo disabled. Native execution was on macOS only. Cross-compiled binaries are retained in `/private/tmp/sokv-concurrency-build.LNuv2m`.
+
+New tests exercise both modes' own writes/deletes, Scan overlay and byte ownership, overflow/reopen, early versus commit-time conflicts, missing-key dependencies, all four mixed-mode write-skew combinations, unprotected scans, blind writes and missing-key delete intents, ABA through vacuum, and callback non-replay. A paused commit proves dependency locks survive the interval from validation to publication while independent writes and snapshot reads still complete. Cancellation after acquiring some commit locks verifies release of partial acquisitions.
+
+An optimistic transaction with 200 private writes leaves WAL unchanged; vacuum can advance WAL retention while that transaction still reads its old snapshot. A cancellation after the first shared update has been flushed and checkpointed verifies ARIES undo, lock release and reopen. Subprocess crashes before materialization, after one materialized update, and after commit each pass two successive reopen/recovery checks. The existing concurrent writer/reader/vacuum test now alternates pessimistic and optimistic writers under a 16-page cache and background flushing; it passed in the full race run. These are correctness checks, not a large-transaction memory or throughput benchmark.
+
+## Earlier v04 baseline validation
+
 | Check | Result | Scope |
 | --- | --- | --- |
 | `go test -race -count=1 -timeout 180s ./...` | PASS | Native Darwin F_NOCACHE/POSIX AIO, all engine/direct-I/O tests |

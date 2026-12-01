@@ -60,8 +60,9 @@ func (b *BTreeDisk[K, V]) Vacuum() (VacuumStats, error) {
 }
 
 type TxOption struct {
-	IsWriteTx bool
-	Context   context.Context
+	IsWriteTx   bool
+	Context     context.Context
+	Concurrency ConcurrencyMode
 }
 type Tx[K, V any] struct {
 	raw   *Transaction
@@ -77,7 +78,7 @@ func (b *BTreeDisk[K, V]) CreateTx(opt *TxOption) (*Tx[K, V], error) {
 	if e != nil {
 		return nil, e
 	}
-	tx, e := db.Begin(opt.Context, !opt.IsWriteTx)
+	tx, e := db.BeginWithOptions(opt.Context, TransactionOptions{ReadOnly: !opt.IsWriteTx, Concurrency: opt.Concurrency})
 	if e != nil {
 		return nil, e
 	}
@@ -114,6 +115,20 @@ func (tx *Tx[K, V]) Get(key K) (value V, found bool, err error) {
 		return value, false, e
 	}
 	v, ok, e := tx.raw.Get(k)
+	if e != nil || !ok {
+		return value, ok, e
+	}
+	e = tx.value.Unmarshal(v, &value)
+	return value, true, e
+}
+
+// GetForUpdate protects this encoded key according to the transaction's mode.
+func (tx *Tx[K, V]) GetForUpdate(key K) (value V, found bool, err error) {
+	k, e := tx.key.Marshal(&key)
+	if e != nil {
+		return value, false, e
+	}
+	v, ok, e := tx.raw.GetForUpdate(k)
 	if e != nil || !ok {
 		return value, ok, e
 	}

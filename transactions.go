@@ -13,8 +13,28 @@ import (
 // submitted. Reopen/recover before deciding whether application work may be retried.
 var ErrCommitUnknown = errors.New("sokv: commit outcome unknown; reopen and recover")
 
+// ConcurrencyMode selects when a writable transaction protects its keys.
+// Both modes retain the Begin snapshot and read their own uncommitted writes.
+type ConcurrencyMode uint8
+
+const (
+	// Pessimistic locks Put/Delete/GetForUpdate keys until the transaction ends.
+	Pessimistic ConcurrencyMode = iota
+	// Optimistic buffers writes privately and validates written/GetForUpdate keys
+	// at Commit. Ordinary Get/Scan calls do not register dependencies.
+	Optimistic
+)
+
+// TransactionOptions controls transaction access and conflict handling.
+// The zero value starts a writable pessimistic transaction.
+type TransactionOptions struct {
+	ReadOnly    bool
+	Concurrency ConcurrencyMode
+}
+
 // Transaction is serialized internally. Multiple distinct transactions execute
-// concurrently. An error from a mutating operation dooms the transaction.
+// concurrently. A conflict dooms the transaction; Commit rolls it back and closes
+// it. Call Close when abandoning a transaction. User code is never retried.
 type Transaction struct {
 	mu               sync.Mutex
 	db               *DB
@@ -23,6 +43,11 @@ type Transaction struct {
 	snapshot, epoch  uint64
 	readOnly, closed bool
 	doomed           error
+	concurrency      ConcurrencyMode
+	pending          map[string]pendingWrite
+	protected        map[string]struct{}
+	// commitHook is a test seam installed before the transaction is used.
+	commitHook func(string)
 }
 
 func (tx *Transaction) check() error {
@@ -62,15 +87,55 @@ func (tx *Transaction) Get(key []byte) ([]byte, bool, error) {
 	if e := validKey(key); e != nil {
 		return nil, false, e
 	}
-	snapshot := tx.snapshot
-	if e := tx.check(); e != nil {
-		return nil, false, e
+	return tx.get(key)
+}
+
+// GetForUpdate protects a point-read dependency, including an absent key.
+// Pessimistic transactions lock and validate now; optimistic transactions register
+// the key for Commit validation. Both return the Begin snapshot plus own writes.
+// This method requires a writable transaction and does not protect key ranges.
+func (tx *Transaction) GetForUpdate(key []byte) ([]byte, bool, error) {
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+	if err := tx.check(); err != nil {
+		return nil, false, err
+	}
+	if tx.readOnly {
+		return nil, false, ErrReadOnly
+	}
+	if err := validKey(key); err != nil {
+		return nil, false, err
+	}
+	if tx.concurrency == Optimistic {
+		if tx.protected == nil {
+			tx.protected = make(map[string]struct{})
+		}
+		tx.protected[string(key)] = struct{}{}
+		return tx.get(key)
+	}
+	if err := tx.lock(key); err != nil {
+		return nil, false, err
+	}
+	if err := tx.check(); err != nil {
+		return nil, false, err
+	}
+	head, err := tx.validatedHead(key)
+	if err != nil {
+		return nil, false, tx.fail(err)
+	}
+	return tx.visible(head, tx.snapshot)
+}
+
+// get is called with tx.mu held. Returned values never alias private writes.
+func (tx *Transaction) get(key []byte) ([]byte, bool, error) {
+	if write, ok := tx.pending[string(key)]; ok {
+		return bytes.Clone(write.value), !write.deleted, nil
 	}
 	head, e := tx.db.tree.head(key)
 	if e != nil {
 		return nil, false, e
 	}
-	return tx.visible(head, snapshot)
+	return tx.visible(head, tx.snapshot)
 }
 func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 	seen := make(map[uint64]bool)
@@ -146,31 +211,34 @@ func (tx *Transaction) write(key, value []byte, deleted bool) ([]byte, bool, err
 	if len(value) > MaxValueSize {
 		return nil, false, errors.New("sokv: value exceeds 64 MiB")
 	}
+	if tx.concurrency == Optimistic {
+		old, found, err := tx.get(key)
+		if err != nil {
+			return nil, false, tx.fail(err)
+		}
+		if tx.pending == nil {
+			tx.pending = make(map[string]pendingWrite)
+		}
+		tx.pending[string(key)] = pendingWrite{value: bytes.Clone(value), deleted: deleted}
+		return old, found, nil
+	}
 	if e := tx.lock(key); e != nil {
 		return nil, false, e
 	}
+	return tx.apply(key, value, deleted)
+}
+
+// apply materializes one update while its key lock is held. The operation-sized
+// checkpoint barrier allows checkpoints between updates of a large Commit.
+func (tx *Transaction) apply(key, value []byte, deleted bool) ([]byte, bool, error) {
 	tx.db.checkpointMu.RLock()
 	defer tx.db.checkpointMu.RUnlock()
 	if e := tx.check(); e != nil {
 		return nil, false, e
 	}
-	head, e := tx.db.tree.head(key)
+	head, e := tx.validatedHead(key)
 	if e != nil {
 		return nil, false, tx.fail(e)
-	}
-	if head != 0 {
-		p, err := tx.db.tree.loadPage(head)
-		if err != nil {
-			return nil, false, tx.fail(err)
-		}
-		if p.kind != pageVersion || len(p.payload) < 32 {
-			return nil, false, tx.fail(ErrCorrupt)
-		}
-		creator := binary.LittleEndian.Uint64(p.payload)
-		state := tx.db.status(creator)
-		if creator != tx.id && p.payload[25] != 1 && state.State == "committed" && state.Commit > tx.snapshot {
-			return nil, false, tx.fail(ErrConflict)
-		}
 	}
 	old, found, e := tx.visible(head, tx.snapshot)
 	if e != nil {
@@ -190,6 +258,31 @@ func (tx *Transaction) write(key, value []byte, deleted bool) ([]byte, bool, err
 	tx.last = lsn
 	tx.db.setLast(tx.id, lsn)
 	return old, found, nil
+}
+
+// validatedHead requires the key lock. A transaction's registered Begin snapshot
+// prevents vacuum from removing/freeze-marking a newer committed version, even
+// when the key was inserted and deleted again before validation.
+func (tx *Transaction) validatedHead(key []byte) (uint64, error) {
+	head, e := tx.db.tree.head(key)
+	if e != nil {
+		return 0, e
+	}
+	if head != 0 {
+		p, err := tx.db.tree.loadPage(head)
+		if err != nil {
+			return 0, err
+		}
+		if p.kind != pageVersion || len(p.payload) < 32 {
+			return 0, ErrCorrupt
+		}
+		creator := binary.LittleEndian.Uint64(p.payload)
+		state := tx.db.status(creator)
+		if creator != tx.id && p.payload[25] != 1 && state.State == "committed" && state.Commit > tx.snapshot {
+			return 0, ErrConflict
+		}
+	}
+	return head, nil
 }
 func (tx *Transaction) fail(err error) error {
 	tx.doomed = err
@@ -229,7 +322,7 @@ func (tx *Transaction) Scan(start, end []byte) ([]KeyValue, error) {
 			out = append(out, KeyValue{h.key, v})
 		}
 	}
-	return out, nil
+	return tx.overlay(out, start, end), nil
 }
 func (tx *Transaction) Commit() error {
 	tx.mu.Lock()
@@ -243,6 +336,15 @@ func (tx *Transaction) Commit() error {
 	if tx.readOnly {
 		tx.finish("committed", 0)
 		return nil
+	}
+	if tx.concurrency == Optimistic {
+		if err := tx.prepareOptimistic(); err != nil {
+			return errors.Join(err, tx.rollback())
+		}
+		if tx.last == 0 {
+			tx.finish("committed", 0)
+			return nil
+		}
 	}
 	tx.db.checkpointMu.RLock()
 	if e := tx.check(); e != nil {
@@ -269,11 +371,11 @@ func (tx *Transaction) Commit() error {
 }
 func (tx *Transaction) finish(state string, stamp uint64) {
 	tx.db.stateMu.Lock()
-	if state == "committed" && !tx.readOnly {
+	if state == "committed" && !tx.readOnly && tx.last != 0 {
 		tx.db.clock++
 		stamp = tx.db.clock
 	}
-	if tx.readOnly {
+	if tx.readOnly || tx.last == 0 {
 		delete(tx.db.states, tx.id)
 	} else {
 		tx.db.states[tx.id] = txState{State: state, Last: tx.last, Commit: stamp}
@@ -281,6 +383,8 @@ func (tx *Transaction) finish(state string, stamp uint64) {
 	delete(tx.db.readers, tx.epoch)
 	tx.db.stateMu.Unlock()
 	tx.closed = true
+	tx.pending = nil
+	tx.protected = nil
 	if !tx.readOnly {
 		tx.db.locks.release(tx.id)
 	}
@@ -295,7 +399,7 @@ func (tx *Transaction) Rollback() error {
 	return tx.rollback()
 }
 func (tx *Transaction) rollback() error {
-	if tx.readOnly {
+	if tx.readOnly || tx.last == 0 {
 		tx.finish("aborted", 0)
 		return nil
 	}

@@ -182,7 +182,8 @@ func TestVacuumConcurrentSnapshotsAndWriters(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for n := range 20 {
-				tx, e := db.Begin(context.Background(), false)
+				mode := ConcurrencyMode((worker + n) % 2)
+				tx, e := db.BeginWithOptions(context.Background(), TransactionOptions{Concurrency: mode})
 				if e != nil {
 					errs <- fmt.Errorf("writer: %w", e)
 					return

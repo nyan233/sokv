@@ -225,13 +225,23 @@ func (db *DB) setLast(id, lsn uint64) {
 }
 
 func (db *DB) Begin(ctx context.Context, readOnly bool) (*Transaction, error) {
+	return db.BeginWithOptions(ctx, TransactionOptions{ReadOnly: readOnly})
+}
+
+// BeginWithOptions starts a fixed-snapshot transaction with the selected conflict
+// strategy. Strategies may be mixed within a DB. Neither mode retries user code.
+func (db *DB) BeginWithOptions(ctx context.Context, options TransactionOptions) (*Transaction, error) {
+	if options.Concurrency != Pessimistic && options.Concurrency != Optimistic {
+		return nil, fmt.Errorf("sokv: invalid concurrency mode %d", options.Concurrency)
+	}
+	readOnly := options.ReadOnly
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !readOnly {
+	if !readOnly && options.Concurrency == Pessimistic {
 		db.checkpointMu.RLock()
 		defer db.checkpointMu.RUnlock()
 	}
@@ -260,8 +270,8 @@ func (db *DB) Begin(ctx context.Context, readOnly bool) (*Transaction, error) {
 	}
 	db.readers[epoch] = snapshot
 	db.stateMu.Unlock()
-	tx := &Transaction{db: db, id: id, ctx: ctx, readOnly: readOnly, snapshot: snapshot, epoch: epoch}
-	if !readOnly {
+	tx := &Transaction{db: db, id: id, ctx: ctx, readOnly: readOnly, snapshot: snapshot, epoch: epoch, concurrency: options.Concurrency}
+	if !readOnly && options.Concurrency == Pessimistic {
 		lsn, e := db.wal.add(logRecord{Kind: logBegin, Tx: id})
 		if e != nil {
 			db.leaveRead(epoch)

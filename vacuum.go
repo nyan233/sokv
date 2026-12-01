@@ -310,7 +310,7 @@ func (db *DB) vacuumCheckpoint() (uint64, error) {
 		}
 		if s.Last == 0 {
 			continue
-		} // read-only transaction
+		} // Read-only or still-private optimistic transaction: no undo chain.
 		if s.First == 0 || s.First > s.Last {
 			return 0, ErrCorrupt
 		}

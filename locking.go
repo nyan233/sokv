@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-var ErrConflict = errors.New("sokv: snapshot write conflict; roll back and retry")
+var ErrConflict = errors.New("sokv: transaction conflict; roll back and retry")
 
 const vacuumOwner = ^uint64(0)
 const lockShards = 64
@@ -41,6 +41,9 @@ func (m *lockManager) shard(key string) *keyShard {
 func (m *lockManager) acquire(ctx context.Context, id uint64, key string) error {
 	s := m.shard(key)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		s.mu.Lock()
 		owner := s.owners[key]
 		if owner == 0 || owner == id {

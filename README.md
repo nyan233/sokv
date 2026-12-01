@@ -8,8 +8,9 @@ sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的�
 
 - 多读多写；普通更新使用叶页短锁，结构修改单独串行化。所有树层级都有 exclusive high key 和右兄弟链接，支持叶页和内部页分裂、恢复时补全父节点更新。
 - 统一的 MVCC 快照事务：读写事务在 Begin 时固定快照，后续读取始终基于该快照；写事务优先看到自己的未提交新增、更新和删除。
-- 多读多写：读者不获取事务键锁或页写锁，而是读取原子发布的完整页视图。不同键的写事务可并发，同页修改持有短页锁，同键写锁保留到事务结束。对 Begin 快照之后已被别人提交更新的键，写入返回 `ErrConflict`，需回滚并重试整个事务。
-- 不提供 SQL 串行化保证；跨键约束可能发生 write skew。范围读取不会阻止其他事务插入，其结果仍保持 Begin 快照。
+- 每个事务可选悲观或乐观策略，同一个 DB 可以混用。悲观模式在 `Put/Delete/GetForUpdate` 时加键锁；乐观模式先暂存私有写入，在 `Commit` 时锁定并验证写入和 `GetForUpdate` 声明的键。对 Begin 快照之后已被别人提交更新的键返回 `ErrConflict`。
+- 普通 `Get/Scan` 不获取事务键锁或页写锁，也不登记读依赖，而是读取原子发布的完整页视图。不同键的写事务可并发，同页修改持有短页锁。`GetForUpdate` 显式保护点读依赖，包括不存在的键。
+- 不提供 SQL 串行化保证；未保护的跨键读依赖仍可能发生 write skew。范围读取不会阻止其他事务插入，其结果仍保持 Begin 快照；`GetForUpdate` 不保护区间或谓词。
 - ARIES 的 analysis / redo / undo、事务 prevLSN、pageLSN、dirty-page recLSN、CLR / undoNextLSN、逻辑撤销，以及不强制数据页落盘的 checkpoint。日志使用可压缩的完整页后镜像实现 redo，树结构动作只 redo、不 undo。
 - STEAL / NO-FORCE Buffer Pool：固定容量、pin/unpin、CLOCK 淘汰、并发缺页加载、后台批量刷脏。写页前强制对应 WAL 持久化；提交由 WAL 分组持久化完成，不要求全部数据页立即刷盘。
 - 在线 MVCC vacuum：按最老快照冻结版本、清理旧链和墓碑；等待相关读事务退出后才复用页面，并先持久化回收记录。活跃写事务所需的版本与 ARIES 撤销链继续保留。
@@ -63,6 +64,42 @@ func main() {
 
 原有泛型入口 `NewBTreeDisk[K,V](config, keyCodec, valueCodec)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 保留在 `api.go`。`DB.Begin(ctx, readOnly)` 和泛型 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。`Uint64Codec` 的大端编码保持数值顺序；JSON 编码不保证任意类型的语义排序。
 
+### 选择并发策略
+
+`Begin(ctx, false)` 默认使用 `Pessimistic`。需要乐观策略时使用 `BeginWithOptions`：
+
+```go
+tx, err := db.BeginWithOptions(ctx, sokv.TransactionOptions{
+    Concurrency: sokv.Optimistic, // 改为 Pessimistic 即提前加锁
+})
+if err != nil { return err }
+defer tx.Close()
+
+// 只有业务判断依赖的点读需要显式保护；不存在的 key 也会被保护。
+value, found, err := tx.GetForUpdate([]byte("guard"))
+if err != nil { return err }
+if found {
+    if _, err = tx.Put([]byte("result"), value); err != nil { return err }
+}
+return tx.Commit()
+```
+
+| 操作 | `Pessimistic`（默认） | `Optimistic` |
+| --- | --- | --- |
+| `Get/Scan` | Begin 快照 + 自身写入，不登记依赖 | 同左 |
+| `GetForUpdate` | 立即获取独占键锁，并检查快照是否过旧 | 登记点读依赖，在 Commit 时验证 |
+| `Put/Delete` | 立即获取键锁、检查版本并写入未提交版本 | 私有暂存，Commit 时验证写入的键再应用 |
+| 冲突时机 | 加锁或检查版本时可能提前失败 | 主要在 Commit 获取锁或验证版本时失败 |
+| 锁释放 | 提交生效或回滚完成后 | 同左；提交阶段才开始获取事务键锁 |
+
+所有写入的键都会检查版本，包括没有先调用 `Get` 的盲写，以及对不存在键的删除意图。检查的是自 Begin 后是否有更新提交，不是值是否相等；先改后改回、先插入再删除也不能绕过检查。只有 `GetForUpdate`、没有写入的可写事务仍会验证依赖。只读事务不能调用 `GetForUpdate`。
+
+两种策略共用键锁管理器：旧事务可以等待年轻事务释放锁，年轻事务遇到旧持有者返回 `ErrConflict`，避免多键死锁。Context 可以取消等待。悲观模式也不保证总能成功：快照过旧或锁冲突仍需结束当前事务。
+
+`Commit` 返回冲突时已回滚并关闭事务；在 `Put/Delete/GetForUpdate` 提前返回冲突后，应调用 `Close/Rollback` 释放已持有的资源，也可调用 `Commit` 完成失败清理。是否开始新事务由调用者决定，库不会自动重试业务回调，也无法撤销用户代码的外部副作用。泛型入口使用 `TxOption{IsWriteTx: true, Concurrency: sokv.Optimistic}`，并提供同名 `GetForUpdate` 方法。
+
+乐观模式复制并暂存每个键的最终写入，重复修改会合并，准备期间不追加事务 WAL。提交时先锁定并验证全部依赖，再接入原有 ARIES 写入路径；应用期间仍可 checkpoint，失败后由 ARIES 撤销已经应用的部分。事务键锁会覆盖应用写入与持久化的整个阶段，大事务提交仍可能长时间持锁。验证和加锁工作随受保护键与写入键数量增长，不能把一次 `Commit` 调用视作常数开销。
+
 - 同一事务内的方法会串行执行，不同事务可以并发。事务回调抛出 panic 时会回滚并继续传播 panic。
 - `Commit` 的持久化屏障失败会返回 `ErrCommitUnknown`；数据库进入故障状态，需重开恢复后核对结果，不能盲目重试具有外部副作用的业务。
 - `DB.Close` 阻止新事务并等待已有事务结束。调用方必须提交或关闭全部事务。
@@ -73,7 +110,7 @@ func main() {
 
 ## 当前限制
 
-- 回收仍需扫描树、构造键列表；还没有按固定工作预算增量调度。长读事务会保留历史版本，长写事务还会保留撤销 WAL。数据文件复用空闲页但不缩小；每个 value 版本仍至少占一个 8 KiB 页，小值尚未使用共享槽页。WAL 索引、事务表及回收元数据驻留内存，Buffer Pool 容量不代表总内存上限。
+- 回收仍需扫描树、构造键列表；还没有按固定工作预算增量调度。长事务保留历史版本；已经开始写入共享页面的事务还会保留撤销 WAL。乐观事务准备期间不保留撤销 WAL，但私有写集和显式读依赖驻留内存，暂未提供总大小限制或磁盘溢出。数据文件复用空闲页但不缩小；每个 value 版本仍至少占一个 8 KiB 页，小值尚未使用共享槽页。WAL 索引、事务表及回收元数据驻留内存，Buffer Pool 容量不代表总内存上限。
 - WAL 页镜像压缩能减少稀疏页写放大，但每条日志仍至少占 4 KiB；不可压缩的完整页镜像仍有较高写放大。尚无增量 WAL、多个逻辑记录共用日志块、固定注册缓冲区或 NVMe passthrough。
 - 结构修改使用一个结构锁；同一叶页修改会短暂串行；没有叶页合并。尚未证明吞吐和延迟满足特定 NVMe 设备目标。
 - 不提供旧格式迁移、加密、旧版 Cursor 接口。旧源文件以 `//go:build ignore` 留存，避免未经批准删除文件。
