@@ -2,7 +2,7 @@
 
 sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的实验实现：使用并发 B-link Tree、MVCC、ARIES 恢复协议、有限容量 Buffer Pool，以及平台原生的无缓存异步 I/O。
 
-磁盘格式为 v04，数据库由 `name.data`、`name.wal`、`name.wal.alt`、`name.control` 四个文件组成。两个 WAL 文件交替复用，控制文件决定当前有效的一份。v02/v03 和旧版 `.dat` / `.record` 均不兼容，不提供迁移；请使用新的数据库目录。备份时必须在数据库静止状态下同时保存这四个文件。生产部署前仍需在目标设备上进行长时间故障测试和性能验证。
+磁盘格式为 v05，数据库由 `name.data`、`name.wal`、`name.wal.alt`、`name.control` 四个文件组成。两个 WAL 文件交替复用，控制文件决定当前有效的一份。v02/v03/v04 和旧版 `.dat` / `.record` 均不兼容，不提供迁移；请使用新的数据库目录。备份时必须在数据库静止状态下同时保存这四个文件。生产部署前仍需在目标设备上进行长时间故障测试和性能验证。
 
 ## 已实现的行为
 
@@ -12,9 +12,11 @@ sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的�
 - 普通 `Get/Scan` 不获取事务键锁或页写锁，也不登记读依赖，而是读取原子发布的完整页视图。不同键的写事务可并发，同页修改持有短页锁。`GetForUpdate` 显式保护点读依赖，包括不存在的键。
 - 不提供 SQL 串行化保证；未保护的跨键读依赖仍可能发生 write skew。范围读取不会阻止其他事务插入，其结果仍保持 Begin 快照；`GetForUpdate` 不保护区间或谓词。
 - ARIES 的 analysis / redo / undo、事务 prevLSN、pageLSN、dirty-page recLSN、CLR / undoNextLSN、逻辑撤销，以及不强制数据页落盘的 checkpoint。日志使用可压缩的完整页后镜像实现 redo，树结构动作只 redo、不 undo。
-- STEAL / NO-FORCE Buffer Pool：固定容量、pin/unpin、CLOCK 淘汰、并发缺页加载、后台批量刷脏。写页前强制对应 WAL 持久化；提交由 WAL 分组持久化完成，不要求全部数据页立即刷盘。
+- STEAL / NO-FORCE Buffer Pool：固定容量，缓存命中直接读取不可变视图，写入和缺页使用 pin/unpin。CLOCK 优先淘汰清洁页；脏页达到容量的 75% 或缺少清洁 victim 时，唤醒共享刷脏器批量写入并统一 Sync。写页前强制对应 WAL 持久化；提交由 WAL 分组持久化完成，不要求全部数据页立即刷盘。
 - 在线 MVCC vacuum：按最老快照冻结版本、清理旧链和墓碑；等待相关读事务退出后才复用页面，并先持久化回收记录。活跃写事务所需的版本与 ARIES 撤销链继续保留。
 - WAL 回收：后台复制所需日志，写事务继续运行；最后在写屏障内追平至多 256 KiB 尾部、持久化控制记录并切换。活跃写事务钉住日志前缀时跳过重复复制。LSN 始终递增，双槽控制记录校验代次及必需 checkpoint。
+- 小于等于 2 KiB 的 value 版本共用固定槽页，稳定槽号支持 MVCC 链和回滚；大值使用独立版本页与溢出页。槽复用同样等待读事务退出，`VacuumStats.ReclaimedSlots` 单独计数。
+- 多条 WAL 逻辑记录共用 4 KiB 对齐块，普通块目标上限 64 KiB；共享版本页镜像使用快速游程编码，其余镜像使用 DEFLATE，均可还原完整页。提交、刷页或 8 MiB 日志缓冲背压才触发 WAL 持久化；已经持久化的块不再追加或重写。整块校验和记录校验共同保护恢复，回收向前取整至块边界。
 - 固定 8 KiB 数据页，4 KiB 内存地址、偏移和长度对齐，CRC32C 校验，最大 1 KiB 键和 64 MiB 值，支持溢出页。
 - 数据库文件独占打开；错误关闭、panic、锁等待取消、正常重开、进程崩溃和恢复中再次中断均有针对性测试。
 
@@ -26,7 +28,7 @@ sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的�
 | macOS amd64 / arm64 | `F_NOCACHE` | POSIX `aio_read` / `aio_write` | 开启 cgo，安装 Xcode Command Line Tools |
 | Windows | `FILE_FLAG_NO_BUFFERING` | Overlapped I/O + IOCP | 文件系统/设备接受 4 KiB 对齐 |
 
-平台不能提供所需能力时，打开数据库会报错，不会回退到缓存文件 I/O。macOS 的 `F_NOCACHE` 是该平台的无缓存机制，其语义不能视为 Linux `O_DIRECT` 的逐项等价物。异步请求完成前，缓冲区和控制结构保持存活并固定地址。Linux 使用 `fdatasync`，macOS 使用 `F_FULLFSYNC`，Windows 使用 `FlushFileBuffers` 完成持久化屏障。
+平台不能提供所需能力时，打开数据库会报错，不会回退到缓存文件 I/O。macOS 的 `F_NOCACHE` 是该平台的无缓存机制，其语义不能视为 Linux `O_DIRECT` 的逐项等价物。异步请求完成前，缓冲区和控制结构保持存活并固定地址。Linux 使用 `fdatasync`，macOS 使用 `F_FULLFSYNC`，Windows 使用 `FlushFileBuffers` 完成持久化屏障。请求完成后即可补充队列空位，不等待整批最慢的请求；Sync 会先排空此前请求，再允许后续请求提交。Darwin 每个文件最多保持 16 个原生 AIO 在途，Linux/Windows 使用配置的队列深度。
 
 ## 使用
 
@@ -106,12 +108,12 @@ return tx.Commit()
 - `DB.Checkpoint()` 记录事务表、脏页表和当前空闲页，不强制数据页落盘。
 - `DB.Vacuum()` / 泛型入口的 `Vacuum()` 执行版本与 WAL 回收，并返回 `VacuumStats`。它逐键尝试回收，不等待事务键锁，也不会等待旧读事务关闭；旧读者仍需要的页面延迟复用。checkpoint 捕获和最终 WAL 切换仍有短写屏障，已有读事务不获取这个屏障。
 - 自动回收默认每分钟执行，当前 WAL 达到 64 MiB 时也会触发检查。`Config.VacuumInterval` 可调整周期，设为负数禁用自动回收；`Config.MaxWALBytes` 可调整阈值。阈值是触发条件，活跃写事务可能使 WAL 超过它。
-- `DB.Stats()` 包含 `FreePages`、`WALBytes`、`WALGeneration`、`FirstLSN` 和 `LastLSN`；`LogRecords` 是当前保留的日志条数。
+- `DB.Stats()` 包含 `FreePages`、`WALBytes`、`WALGeneration`、`FirstLSN` 和 `LastLSN`；`LogRecords` 是当前保留的日志条数；`DirtyPages`、`DemandFlushes`、`DirtyEvictionWaits` 可观察清洁页储备和刷脏压力。后两项分别计刷脏唤醒执行次数、缺页等待事件，均不是物理 Sync 次数。
 
 ## 当前限制
 
-- 回收仍需扫描树、构造键列表；还没有按固定工作预算增量调度。长事务保留历史版本；已经开始写入共享页面的事务还会保留撤销 WAL。乐观事务准备期间不保留撤销 WAL，但私有写集和显式读依赖驻留内存，暂未提供总大小限制或磁盘溢出。数据文件复用空闲页但不缩小；每个 value 版本仍至少占一个 8 KiB 页，小值尚未使用共享槽页。WAL 索引、事务表及回收元数据驻留内存，Buffer Pool 容量不代表总内存上限。
-- WAL 页镜像压缩能减少稀疏页写放大，但每条日志仍至少占 4 KiB；不可压缩的完整页镜像仍有较高写放大。尚无增量 WAL、多个逻辑记录共用日志块、固定注册缓冲区或 NVMe passthrough。
+- 回收仍需扫描树、构造键列表；还没有按固定工作预算增量调度。长事务保留历史版本；已经开始写入共享页面的事务还会保留撤销 WAL。乐观事务准备期间不保留撤销 WAL，但私有写集和显式读依赖驻留内存，暂未提供总大小限制或磁盘溢出。数据文件复用空闲页但不缩小；部分空闲槽页由 16 个分片的空间索引管理，索引及 WAL、事务、回收元数据驻留内存。Buffer Pool 容量不代表总内存上限；共享槽页更新仍会复制、记录完整页镜像，并可能产生分片竞争。
+- WAL 打包消除记录级对齐浪费，但每个强制持久化批次仍至少占一个 4 KiB 块。共享版本页反复记录完整镜像仍有写放大；尚无增量 WAL、固定注册缓冲区或 NVMe passthrough。
 - 结构修改使用一个结构锁；同一叶页修改会短暂串行；没有叶页合并。尚未证明吞吐和延迟满足特定 NVMe 设备目标。
 - 不提供旧格式迁移、加密、旧版 Cursor 接口。旧源文件以 `//go:build ignore` 留存，避免未经批准删除文件。
 - 当前开发机实际执行了 macOS 原生 I/O 测试；Linux/Windows 的运行测试由 CI 在对应平台执行。交叉编译不等于运行时验证。
@@ -126,5 +128,7 @@ go test -run '^$' -bench '^BenchmarkBLink' -benchtime=100x
 ```
 
 测试只创建新的临时数据库，并将路径记录到测试输出。遵照仓库所有者的规则，测试不删除文件，也不清理旧的 `testdata`；需要自行批准并清理临时产物。`.github/workflows/storage.yml` 定义三平台运行测试及 Linux arm64 编译检查。
+
+本轮实测与复现命令见 [docs/nvme-optimization-results.md](docs/nvme-optimization-results.md)；macOS 本地数字不代表 Linux NVMe 性能。
 
 设计不变量和源资料见 [docs/storage-design.md](docs/storage-design.md)。MIT License。

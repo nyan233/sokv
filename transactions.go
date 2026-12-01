@@ -144,12 +144,9 @@ func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 			return nil, false, fmt.Errorf("%w: version chain cycle at %d", ErrCorrupt, head)
 		}
 		seen[head] = true
-		p, e := tx.db.tree.loadPage(head)
+		p, e := tx.db.tree.loadVersion(head)
 		if e != nil {
 			return nil, false, e
-		}
-		if p.kind != pageVersion || len(p.payload) < 32 {
-			return nil, false, fmt.Errorf("%w: version page %d kind %d payload %d", ErrCorrupt, head, p.kind, len(p.payload))
 		}
 		creator := binary.LittleEndian.Uint64(p.payload)
 		previous := binary.LittleEndian.Uint64(p.payload[8:])
@@ -165,10 +162,10 @@ func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 			result := bytes.Clone(p.payload[32:])
 			next := p.right
 			for next != 0 {
-				if seen[next] {
+				if seen[next<<versionSlotBits] {
 					return nil, false, ErrCorrupt
 				}
-				seen[next] = true
+				seen[next<<versionSlotBits] = true
 				part, e := tx.db.tree.loadPage(next)
 				if e != nil {
 					return nil, false, e
@@ -269,12 +266,9 @@ func (tx *Transaction) validatedHead(key []byte) (uint64, error) {
 		return 0, e
 	}
 	if head != 0 {
-		p, err := tx.db.tree.loadPage(head)
+		p, err := tx.db.tree.loadVersion(head)
 		if err != nil {
 			return 0, err
-		}
-		if p.kind != pageVersion || len(p.payload) < 32 {
-			return 0, ErrCorrupt
 		}
 		creator := binary.LittleEndian.Uint64(p.payload)
 		state := tx.db.status(creator)

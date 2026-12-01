@@ -152,6 +152,7 @@ func Open(config Config) (db *DB, err error) {
 		err = files.reclaimInactive()
 	}
 	if err != nil {
+		db.pool.stopCleaner()
 		w.close()
 		files.close()
 		data.Close()
@@ -331,6 +332,7 @@ func (db *DB) Close() error {
 		defer db.maintenanceMu.Unlock()
 		db.checkpointMu.Lock()
 		defer db.checkpointMu.Unlock()
+		db.pool.stopCleaner()
 		db.closeErr = errors.Join(db.pool.flush(), db.wal.close(), db.walFiles.close(), db.pool.file.Close())
 		db.stateMu.Lock()
 		db.closeErr = errors.Join(db.closeErr, db.fatal)
@@ -345,13 +347,16 @@ type Stats struct {
 	WALGeneration, FirstLSN, LastLSN                                                uint64
 	CachedPages, BufferCapacity                                                     int
 	CacheHits, CacheMisses, Evictions, TreeSplits, LogRecords, DurableLSN, LogSyncs uint64
+	DirtyPages                                                                      int64
+	DemandFlushes, DirtyEvictionWaits                                               uint64
 }
 
 func (db *DB) Stats() Stats {
 	db.checkpointMu.RLock()
 	defer db.checkpointMu.RUnlock()
 	db.pool.mu.Lock()
-	s := Stats{CachedPages: len(db.pool.frames), BufferCapacity: db.pool.capacity, CacheHits: db.pool.hits, CacheMisses: db.pool.misses, Evictions: db.pool.evictions}
+	s := Stats{CachedPages: len(db.pool.frames), BufferCapacity: db.pool.capacity, CacheHits: db.pool.hits + db.pool.readHits.Load(), CacheMisses: db.pool.misses, Evictions: db.pool.evictions}
+	s.DirtyPages, s.DemandFlushes, s.DirtyEvictionWaits = db.pool.dirtyCount.Load(), db.pool.demandFlushes.Load(), db.pool.dirtyWaits
 	db.pool.mu.Unlock()
 	db.wal.mu.Lock()
 	s.LogRecords = uint64(len(db.wal.records))
@@ -498,10 +503,12 @@ func (db *DB) recover() error {
 		if old == nil || old.lsn < r.LSN {
 			copy(f.data, r.Data)
 			f.decoded.Store(pg)
-			if !f.dirty {
+			db.pool.resident.Store(f.id, f)
+			if !f.dirty.Load() {
 				f.recLSN = r.LSN
+				db.pool.dirtyCount.Add(1)
 			}
-			f.dirty = true
+			f.dirty.Store(true)
 		}
 		f.mu.Unlock()
 		db.pool.unpin(f)

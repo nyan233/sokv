@@ -12,6 +12,7 @@ import (
 
 type VacuumStats struct {
 	FrozenVersions, RemovedKeys, ReclaimedPages, FreePages, RemovedTransactions int
+	ReclaimedSlots                                                              int
 	WALBytesBefore, WALBytesAfter                                               int64
 	FirstRetainedLSN                                                            uint64
 }
@@ -67,12 +68,12 @@ func (db *DB) Vacuum() (stats VacuumStats, err error) {
 	if err = db.rotateOnline(keep, hook); err != nil {
 		return stats, fmt.Errorf("vacuum rotate: %w", err)
 	}
-	stats.FirstRetainedLSN = keep
 	db.tree.freeMu.Lock()
 	stats.FreePages = len(db.tree.free)
 	db.tree.freeMu.Unlock()
 	db.wal.mu.Lock()
 	stats.WALBytesAfter = db.wal.nextOffset
+	stats.FirstRetainedLSN = db.wal.base
 	db.wal.mu.Unlock()
 	return stats, nil
 }
@@ -101,12 +102,9 @@ func (db *DB) pruneVersions(candidates map[uint64]txState, stats *VacuumStats) e
 			return e
 		}
 		for head != 0 {
-			p, e := db.tree.loadPage(head)
+			p, e := db.tree.loadVersion(head)
 			if e != nil {
 				return e
-			}
-			if p.kind != pageVersion || len(p.payload) < 32 {
-				return ErrCorrupt
 			}
 			if p.payload[25] != 1 {
 				creators[binary.LittleEndian.Uint64(p.payload)] = true
@@ -128,12 +126,9 @@ func (db *DB) pruneKey(key []byte, horizon uint64, stats *VacuumStats) error {
 	if err != nil || head == 0 {
 		return err
 	}
-	p, err := db.tree.loadPage(head)
+	p, err := db.tree.loadVersion(head)
 	if err != nil {
 		return err
-	}
-	if p.kind != pageVersion || len(p.payload) < 32 {
-		return ErrCorrupt
 	}
 	state := db.status(binary.LittleEndian.Uint64(p.payload))
 	if p.payload[25] != 1 && (state.State != "committed" || state.Commit > horizon) {
@@ -153,11 +148,10 @@ func (db *DB) pruneKey(key []byte, horizon uint64, stats *VacuumStats) error {
 		}
 		stats.RemovedKeys++
 	} else if p.payload[25] != 1 || old != 0 {
-		frozen := clonePage(p)
-		frozen.payload = bytes.Clone(p.payload)
-		frozen.payload[25] = 1
-		binary.LittleEndian.PutUint64(frozen.payload[8:], 0)
-		if err = db.freezeVersion(frozen); err != nil {
+		frozen := bytes.Clone(p.payload)
+		frozen[25] = 1
+		binary.LittleEndian.PutUint64(frozen[8:], 0)
+		if err = db.freezeVersion(head, frozen); err != nil {
 			return err
 		}
 		stats.FrozenVersions++
@@ -166,13 +160,13 @@ func (db *DB) pruneKey(key []byte, horizon uint64, stats *VacuumStats) error {
 	return nil
 }
 
-func (db *DB) freezeVersion(p *diskPage) error {
+func (db *DB) freezeVersion(ref uint64, payload []byte) error {
 	if db.vacuumHook != nil {
 		db.vacuumHook("freeze-prepare")
 	}
 	// This page is already reachable: a cache miss must load its old view,
 	// never publish an empty frame as if it were a fresh allocation.
-	f, err := db.pool.pin(p.id, false)
+	f, err := db.pool.pin(ref>>versionSlotBits, false)
 	if err != nil {
 		return err
 	}
@@ -182,39 +176,53 @@ func (db *DB) freezeVersion(p *diskPage) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	p := clonePage(f.decoded.Load())
+	if slot := int(ref & versionSlotMask); slot != 0 {
+		slots, err := versionSlots(p)
+		if err != nil || slot > len(slots) || len(slots[slot-1]) != len(payload) {
+			return ErrCorrupt
+		}
+		slots[slot-1] = payload
+		p.payload = packVersions(slots)
+	} else {
+		p.payload = payload
+	}
 	_, err = db.pool.logPage(f, p, logRecord{Kind: logSystem})
 	return err
 }
 
-// versionPages includes each version's overflow pages; predecessors are optional.
+// versionPages returns encoded allocation references, including overflow pages
+// (slot zero). Packed versions share pages but have distinct retirement epochs.
 func (db *DB) versionPages(head uint64, history bool) ([]uint64, error) {
 	var pages []uint64
 	seen := make(map[uint64]bool)
 	for head != 0 {
-		p, err := db.tree.loadPage(head)
+		p, err := db.tree.loadVersion(head)
 		if err != nil {
 			return nil, err
 		}
-		if p.kind != pageVersion || len(p.payload) < 32 {
+		if seen[head] {
 			return nil, ErrCorrupt
 		}
+		seen[head] = true
+		pages = append(pages, head)
 		previous := binary.LittleEndian.Uint64(p.payload[8:])
-		for {
-			if seen[p.id] {
+		next := p.right
+		for next != 0 {
+			ref := next << versionSlotBits
+			if seen[ref] {
 				return nil, ErrCorrupt
 			}
-			seen[p.id] = true
-			pages = append(pages, p.id)
-			if p.right == 0 {
-				break
-			}
-			p, err = db.tree.loadPage(p.right)
+			seen[ref] = true
+			pages = append(pages, ref)
+			part, err := db.tree.loadPage(next)
 			if err != nil {
 				return nil, err
 			}
-			if p.kind != pageOverflow {
+			if part.kind != pageOverflow {
 				return nil, ErrCorrupt
 			}
+			next = part.right
 		}
 		if !history {
 			break
@@ -234,10 +242,16 @@ func (db *DB) reclaimRetired(stats *VacuumStats) error {
 		oldest = min(oldest, id)
 	}
 	var ready []uint64
+	slots := make(map[uint64][]int)
 	pending := db.retired[:0]
 	for _, r := range db.retired {
 		if r.epoch < oldest {
-			ready = append(ready, r.id)
+			if slot := int(r.id & versionSlotMask); slot != 0 {
+				page := r.id >> versionSlotBits
+				slots[page] = append(slots[page], slot)
+			} else {
+				ready = append(ready, r.id>>versionSlotBits)
+			}
 		} else {
 			pending = append(pending, r)
 		}
@@ -256,6 +270,16 @@ func (db *DB) reclaimRetired(stats *VacuumStats) error {
 	}
 	db.retiredStates = states
 	db.stateMu.Unlock()
+	for page, retired := range slots {
+		empty, err := db.tree.releaseVersionSlots(page, retired)
+		if err != nil {
+			return err
+		}
+		if empty {
+			ready = append(ready, page)
+		}
+		stats.ReclaimedSlots += len(retired)
+	}
 	// Bound each reclamation log frame; no page becomes allocatable before force.
 	for len(ready) > 0 {
 		n := min(len(ready), 256)
@@ -324,6 +348,7 @@ func (db *DB) vacuumCheckpoint() (uint64, error) {
 func (db *DB) reachablePages() (map[uint64]bool, map[uint64]bool, error) {
 	marked, creators := make(map[uint64]bool), make(map[uint64]bool)
 	stack := []uint64{0}
+	var versions []uint64
 	for len(stack) != 0 {
 		id := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -347,21 +372,72 @@ func (db *DB) reachablePages() (map[uint64]bool, map[uint64]bool, error) {
 				return nil, nil, ErrCorrupt
 			}
 			stack = append(stack, binary.LittleEndian.Uint64(p.payload))
-		case pageLeaf, pageBranch:
+		case pageBranch:
 			stack = append(stack, p.refs...)
-		case pageVersion:
-			if len(p.payload) < 32 {
-				return nil, nil, ErrCorrupt
-			}
-			if p.payload[25] != 1 {
-				creators[binary.LittleEndian.Uint64(p.payload)] = true
-			}
-			if prev := binary.LittleEndian.Uint64(p.payload[8:]); prev != 0 {
-				stack = append(stack, prev)
-			}
-		case pageOverflow:
+		case pageLeaf:
+			versions = append(versions, p.refs...)
 		default:
 			return nil, nil, ErrCorrupt
+		}
+	}
+	live := make(map[uint64]bool)
+	packed := make(map[uint64]bool)
+	for len(versions) != 0 {
+		ref := versions[len(versions)-1]
+		versions = versions[:len(versions)-1]
+		if ref == 0 || live[ref] {
+			continue
+		}
+		live[ref] = true
+		p, err := db.tree.loadVersion(ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		id := ref >> versionSlotBits
+		marked[id] = true
+		if ref&versionSlotMask != 0 {
+			packed[id] = true
+		}
+		if p.payload[25] != 1 {
+			creators[binary.LittleEndian.Uint64(p.payload)] = true
+		}
+		versions = append(versions, binary.LittleEndian.Uint64(p.payload[8:]))
+		next := p.right
+		for next != 0 {
+			if marked[next] {
+				return nil, nil, ErrCorrupt
+			}
+			marked[next] = true
+			part, err := db.tree.loadPage(next)
+			if err != nil || part.kind != pageOverflow {
+				return nil, nil, ErrCorrupt
+			}
+			next = part.right
+		}
+	}
+	// Rebuild packed-page allocation metadata and remove orphan slots from
+	// interrupted writes/undo. Restart has no readers; stable live slots survive.
+	for id := range packed {
+		p, err := db.tree.loadPage(id)
+		if err != nil || int(p.level) >= len(db.tree.versions) {
+			return nil, nil, ErrCorrupt
+		}
+		slots, err := versionSlots(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		var orphan []int
+		for i, slot := range slots {
+			if len(slot) != 0 && !live[id<<versionSlotBits|uint64(i+1)] {
+				orphan = append(orphan, i+1)
+			}
+		}
+		if len(orphan) != 0 {
+			if _, err := db.tree.releaseVersionSlots(id, orphan); err != nil {
+				return nil, nil, err
+			}
+		} else {
+			db.tree.versions[p.level].remember(p)
 		}
 	}
 	return marked, creators, nil

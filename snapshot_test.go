@@ -16,14 +16,15 @@ func TestVacuumColdPagePublication(t *testing.T) {
 	c.BufferPoolPages = 16
 	db := openTest(t, c)
 	seed := beginTest(t, db, false)
+	value := bytes.Repeat([]byte("v"), smallVersionLimit+1)
 	for i := range 40 {
-		putTest(t, seed, []byte(fmt.Sprintf("%04d", i)), []byte("value"))
+		putTest(t, seed, []byte(fmt.Sprintf("%04d", i)), value)
 	}
 	must(t, seed.Commit())
 	reader := beginTest(t, db, true)
 	rows, err := db.tree.scan(nil, nil)
 	must(t, err)
-	victim := rows[0].head
+	victim := rows[0].head >> versionSlotBits
 	ready, resume := make(chan struct{}), make(chan struct{})
 	first := true
 	db.vacuumHook = func(phase string) {
@@ -33,7 +34,7 @@ func TestVacuumColdPagePublication(t *testing.T) {
 		if phase == "freeze-prepare" {
 			for range 2 {
 				for _, row := range rows[1:] {
-					_, e := db.tree.loadPage(row.head)
+					_, e := db.tree.loadVersion(row.head)
 					if e != nil {
 						t.Error(e)
 					}
@@ -55,11 +56,11 @@ func TestVacuumColdPagePublication(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, e := db.Vacuum(); done <- e }()
 	<-ready
-	value, ok, readErr := reader.Get([]byte("0000"))
+	got, ok, readErr := reader.Get([]byte("0000"))
 	close(resume)
 	must(t, <-done)
 	must(t, readErr)
-	if !ok || string(value) != "value" {
+	if !ok || !bytes.Equal(got, value) {
 		t.Fatal("cold version disappeared during publication")
 	}
 	must(t, reader.Close())

@@ -32,40 +32,52 @@ func openBackend(path string, depth int) (backend, error) {
 	}
 	return &windowsFile{file: os.NewFile(uintptr(h), path), port: port}, nil
 }
-func (f *windowsFile) batch(reqs []*request) {
+func (f *windowsFile) run(depth int, next func() *request) {
 	if f.failed != nil {
-		for _, r := range reqs {
-			r.done <- Result{Err: f.failed}
-		}
+		failRequests(next, f.failed)
 		return
 	}
-	pins := make([]runtime.Pinner, len(reqs))
-	ovs := make([]windows.Overlapped, len(reqs))
-	pending := make(map[*windows.Overlapped]int, len(reqs))
+	reqs := make([]*request, depth)
+	pins := make([]runtime.Pinner, depth)
+	ovs := make([]windows.Overlapped, depth)
+	pending := make(map[*windows.Overlapped]int, depth)
 	h := windows.Handle(f.file.Fd())
-	for i, r := range reqs {
-		ov := &ovs[i]
-		ov.Offset = uint32(r.off)
-		ov.OffsetHigh = uint32(uint64(r.off) >> 32)
-		pins[i].Pin(ov)
-		pins[i].Pin(&r.buf[0])
-		var err error
-		if r.write {
-			err = windows.WriteFile(h, r.buf, nil, ov)
-		} else {
-			err = windows.ReadFile(h, r.buf, nil, ov)
-		}
-		if err != nil && !errors.Is(err, windows.ERROR_IO_PENDING) {
-			pins[i].Unpin()
-			if errors.Is(err, windows.ERROR_HANDLE_EOF) {
-				err = nil
+	for {
+		for i := range reqs {
+			if reqs[i] != nil {
+				continue
 			}
-			r.done <- Result{Err: err}
-			continue
+			for {
+				r := next()
+				if r == nil {
+					break
+				}
+				ov := &ovs[i]
+				*ov = windows.Overlapped{Offset: uint32(r.off), OffsetHigh: uint32(uint64(r.off) >> 32)}
+				pins[i].Pin(ov)
+				pins[i].Pin(&r.buf[0])
+				var err error
+				if r.write {
+					err = windows.WriteFile(h, r.buf, nil, ov)
+				} else {
+					err = windows.ReadFile(h, r.buf, nil, ov)
+				}
+				if err != nil && !errors.Is(err, windows.ERROR_IO_PENDING) {
+					pins[i].Unpin()
+					if errors.Is(err, windows.ERROR_HANDLE_EOF) {
+						err = nil
+					}
+					r.done <- Result{Err: err}
+					continue
+				}
+				pending[ov] = i
+				reqs[i] = r
+				break
+			}
 		}
-		pending[ov] = i
-	}
-	for len(pending) > 0 {
+		if len(pending) == 0 {
+			return
+		}
 		var n uint32
 		var key uintptr
 		var ov *windows.Overlapped
@@ -87,6 +99,7 @@ func (f *windowsFile) batch(reqs []*request) {
 					pins[i].Unpin()
 					reqs[i].done <- Result{Err: err}
 				}
+				failRequests(next, err)
 				return
 			}
 			continue
@@ -98,6 +111,7 @@ func (f *windowsFile) batch(reqs []*request) {
 			err = nil
 		}
 		reqs[i].done <- Result{N: int(n), Err: err}
+		reqs[i] = nil
 	}
 }
 func (f *windowsFile) sync() error { return windows.FlushFileBuffers(windows.Handle(f.file.Fd())) }

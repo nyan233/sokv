@@ -129,7 +129,7 @@ func longKey(i int) []byte { return []byte(fmt.Sprintf("%08d-%0500d", i, i)) }
 func TestConcurrentWritersSplitAndScan(t *testing.T) {
 	c := testConfig(artifactDir(t))
 	c.VacuumInterval = 20 * time.Millisecond
-	c.BufferPoolPages = 128
+	c.BufferPoolPages = 32 // Packed values fit in 128 pages; force cache pressure.
 	c.FlushInterval = time.Millisecond
 	db := openTest(t, c)
 	const workers = 8

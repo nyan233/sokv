@@ -30,7 +30,7 @@ type request struct {
 	barrier bool
 }
 type backend interface {
-	batch([]*request)
+	run(depth int, next func() *request)
 	sync() error
 	size() (int64, error)
 	truncate(int64) error
@@ -118,40 +118,49 @@ func (f *File) Close() error {
 	<-f.stopped
 	return f.closeErr
 }
+
+// next drains only the requests preceding the next durability barrier. Backends
+// refill free slots after each completion, and return after draining all in-flight
+// requests. Consequently Sync never overtakes prior I/O or admits later writes.
 func (f *File) run(depth int) {
 	defer close(f.stopped)
-	batch := make([]*request, 0, depth)
-	flush := func() {
-		if len(batch) > 0 {
-			f.b.batch(batch)
-			batch = batch[:0]
-		}
-	}
 	for r := range f.queue {
 		if r.barrier {
-			flush()
 			r.done <- Result{Err: f.b.sync()}
 			continue
 		}
-		batch = append(batch, r)
-	drain:
-		for len(batch) < depth {
+		first := r
+		var barrier *request
+		next := func() *request {
+			if first != nil {
+				r := first
+				first = nil
+				return r
+			}
+			if barrier != nil {
+				return nil
+			}
 			select {
-			case next, ok := <-f.queue:
-				if !ok {
-					break drain
+			case r := <-f.queue:
+				if r != nil && r.barrier {
+					barrier = r
+					return nil
 				}
-				if next.barrier {
-					flush()
-					next.done <- Result{Err: f.b.sync()}
-					break drain
-				}
-				batch = append(batch, next)
+				return r
 			default:
-				break drain
+				return nil
 			}
 		}
-		flush()
+		f.b.run(depth, next)
+		if barrier != nil {
+			barrier.done <- Result{Err: f.b.sync()}
+		}
 	}
 	f.closeErr = f.b.close()
+}
+
+func failRequests(next func() *request, err error) {
+	for r := next(); r != nil; r = next() {
+		r.done <- Result{Err: err}
+	}
 }

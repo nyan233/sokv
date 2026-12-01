@@ -17,6 +17,14 @@ static struct aiocb *sokv_aio(int fd, void *buf, size_t n, long long off, int wr
  if(rc<0) { *err=errno; free(cb); return NULL; }
  return cb;
 }
+static int sokv_ready(struct aiocb **list, int count) {
+ for (;;) {
+  for (int i=0; i<count; i++) {
+   if (list[i] && aio_error(list[i])!=EINPROGRESS) return i;
+  }
+  aio_suspend((const struct aiocb *const *)list,count,NULL);
+ }
+}
 static long long sokv_await(struct aiocb *cb, int *err) {
  const struct aiocb *list[1]={cb};
  int e;
@@ -54,38 +62,55 @@ func openBackend(path string, depth int) (backend, error) {
 	}
 	return &darwinFile{f}, nil
 }
-func (f *darwinFile) batch(reqs []*request) {
-	// Darwin limits outstanding AIO per process; drain a bounded native batch.
-	for base := 0; base < len(reqs); base += 16 {
-		batch := reqs[base:min(base+16, len(reqs))]
-		pins := make([]runtime.Pinner, len(batch))
-		cbs := make([]*C.struct_aiocb, len(batch))
-		for i, r := range batch {
-			pins[i].Pin(&r.buf[0])
-			var err C.int
-			wr := C.int(0)
-			if r.write {
-				wr = 1
+func (f *darwinFile) run(depth int, next func() *request) {
+	// Darwin has a low per-process AIO limit. Keep a bounded native window,
+	// and refill after any completion rather than waiting in submission order.
+	depth = min(depth, 16)
+	reqs := make([]*request, depth)
+	pins := make([]runtime.Pinner, depth)
+	cbs := make([]*C.struct_aiocb, depth)
+	remaining := 0
+	for {
+		for i := range reqs {
+			if reqs[i] != nil {
+				continue
 			}
-			cbs[i] = C.sokv_aio(C.int(f.file.Fd()), unsafe.Pointer(&r.buf[0]), C.size_t(len(r.buf)), C.longlong(r.off), wr, &err)
-			if cbs[i] == nil {
-				pins[i].Unpin()
-				r.done <- Result{Err: unix.Errno(err)}
-			}
-		}
-		for i, cb := range cbs {
-			if cb != nil {
-				var err C.int
-				n := C.sokv_await(cb, &err)
-				pins[i].Unpin()
-				r := Result{N: int(n)}
-				if err != 0 {
-					r.Err = unix.Errno(err)
-					r.N = 0
+			for {
+				r := next()
+				if r == nil {
+					break
 				}
-				batch[i].done <- r
+				pins[i].Pin(&r.buf[0])
+				var err C.int
+				wr := C.int(0)
+				if r.write {
+					wr = 1
+				}
+				cbs[i] = C.sokv_aio(C.int(f.file.Fd()), unsafe.Pointer(&r.buf[0]), C.size_t(len(r.buf)), C.longlong(r.off), wr, &err)
+				if cbs[i] == nil {
+					pins[i].Unpin()
+					r.done <- Result{Err: unix.Errno(err)}
+					continue
+				}
+				reqs[i] = r
+				remaining++
+				break
 			}
 		}
+		if remaining == 0 {
+			return
+		}
+		i := int(C.sokv_ready(&cbs[0], C.int(depth)))
+		var err C.int
+		n := C.sokv_await(cbs[i], &err)
+		pins[i].Unpin()
+		result := Result{N: int(n)}
+		if err != 0 {
+			result = Result{Err: unix.Errno(err)}
+		}
+		reqs[i].done <- result
+		reqs[i], cbs[i] = nil, nil
+		remaining--
 	}
 }
 func (f *darwinFile) sync() error {

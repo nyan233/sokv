@@ -91,74 +91,80 @@ func openBackend(path string, depth int) (backend, error) {
 	return f, nil
 }
 func u32(b []byte, off uint32) *uint32 { return (*uint32)(unsafe.Pointer(&b[off])) }
-func (f *linuxFile) batch(reqs []*request) {
+func (f *linuxFile) run(depth int, next func() *request) {
 	if f.failed != nil {
-		for _, r := range reqs {
-			r.done <- Result{Err: f.failed}
-		}
+		failRequests(next, f.failed)
 		return
 	}
-	pins := make([]runtime.Pinner, len(reqs))
-	tail := atomic.LoadUint32(u32(f.sq, f.p.sq.tail))
+	reqs := make([]*request, depth)
+	pins := make([]runtime.Pinner, depth)
 	mask := *u32(f.sq, f.p.sq.mask)
-	for i, r := range reqs {
-		pins[i].Pin(&r.buf[0])
-		index := (tail + uint32(i)) & mask
-		e := (*sqEntry)(unsafe.Pointer(&f.entries[index*64]))
-		*e = sqEntry{opcode: 22, fd: int32(f.file.Fd()), off: uint64(r.off), addr: uint64(uintptr(unsafe.Pointer(&r.buf[0]))), length: uint32(len(r.buf)), userData: uint64(i + 1)} // IORING_OP_READ
-		if r.write {
-			e.opcode = 23
-		} // IORING_OP_WRITE
-		*u32(f.sq, f.p.sq.array+index*4) = index
-	}
-	atomic.StoreUint32(u32(f.sq, f.p.sq.tail), tail+uint32(len(reqs)))
-	remaining := len(reqs)
-	toSubmit := len(reqs)
-	var failure error
-	for remaining > 0 {
-		n, _, errno := unix.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(f.ring), uintptr(toSubmit), 1, 1, 0, 0)
-		if errno == unix.EINTR {
-			continue
-		}
-		if errno != 0 {
-			if failure == nil {
-				failure = errno
-				f.failed = errno
-				// SQPOLL is not enabled: after enter returns, SQ head tells us
-				// exactly which buffers the kernel consumed. Discard only the
-				// unsubmitted tail; drain every submitted CQE before unpinning.
-				head := atomic.LoadUint32(u32(f.sq, f.p.sq.head))
-				consumed := min(int(head-tail), len(reqs))
-				atomic.StoreUint32(u32(f.sq, f.p.sq.tail), head)
-				for i := consumed; i < len(reqs); i++ {
-					if reqs[i] != nil {
-						pins[i].Unpin()
-						reqs[i].done <- Result{Err: failure}
-						reqs[i] = nil
-						remaining--
-					}
+	cmask := *u32(f.cq, f.p.cq.mask)
+	remaining := 0
+	for {
+		tail := atomic.LoadUint32(u32(f.sq, f.p.sq.tail))
+		if f.failed == nil {
+			for i := range reqs {
+				if reqs[i] != nil {
+					continue
 				}
+				r := next()
+				if r == nil {
+					break
+				}
+				reqs[i] = r
+				pins[i].Pin(&r.buf[0])
+				index := tail & mask
+				e := (*sqEntry)(unsafe.Pointer(&f.entries[index*64]))
+				*e = sqEntry{opcode: 22, fd: int32(f.file.Fd()), off: uint64(r.off), addr: uint64(uintptr(unsafe.Pointer(&r.buf[0]))), length: uint32(len(r.buf)), userData: uint64(i + 1)} // IORING_OP_READ
+				if r.write {
+					e.opcode = 23 // IORING_OP_WRITE
+				}
+				*u32(f.sq, f.p.sq.array+index*4) = index
+				tail++
+				remaining++
 			}
-			toSubmit = 0
+			atomic.StoreUint32(u32(f.sq, f.p.sq.tail), tail)
+		}
+		if remaining == 0 {
+			if f.failed != nil {
+				failRequests(next, f.failed)
+			}
+			return
+		}
+		toSubmit := tail - atomic.LoadUint32(u32(f.sq, f.p.sq.head))
+		_, _, errno := unix.Syscall6(unix.SYS_IO_URING_ENTER, uintptr(f.ring), uintptr(toSubmit), 1, 1, 0, 0)
+		if errno != 0 && errno != unix.EINTR {
+			if f.failed == nil {
+				f.failed = errno
+				// No SQPOLL: after enter returns, only entries before SQ head
+				// can belong to the kernel. Discard the rest, then drain every
+				// submitted CQE before returning any pinned buffer to its owner.
+				head := atomic.LoadUint32(u32(f.sq, f.p.sq.head))
+				for at := head; at != tail; at++ {
+					e := (*sqEntry)(unsafe.Pointer(&f.entries[(at&mask)*64]))
+					i := int(e.userData) - 1
+					pins[i].Unpin()
+					reqs[i].done <- Result{Err: f.failed}
+					reqs[i] = nil
+					remaining--
+				}
+				atomic.StoreUint32(u32(f.sq, f.p.sq.tail), head)
+			}
 			runtime.Gosched()
-		} else {
-			toSubmit -= int(n)
 		}
 		head := atomic.LoadUint32(u32(f.cq, f.p.cq.head))
 		end := atomic.LoadUint32(u32(f.cq, f.p.cq.tail))
-		cmask := *u32(f.cq, f.p.cq.mask)
 		for head != end {
 			c := *(*cqEntry)(unsafe.Pointer(&f.cq[f.p.cq.cqes+(head&cmask)*16]))
 			i := int(c.userData) - 1
 			r := reqs[i]
 			result := Result{N: int(c.result)}
 			if c.result < 0 {
-				result.N = 0
-				result.Err = unix.Errno(-c.result)
+				result = Result{Err: unix.Errno(-c.result)}
 			}
-			if failure != nil {
-				result.N = 0
-				result.Err = failure
+			if f.failed != nil {
+				result = Result{Err: f.failed}
 			}
 			pins[i].Unpin()
 			r.done <- result

@@ -18,30 +18,107 @@ type frame struct {
 	data       []byte
 	decoded    atomic.Pointer[diskPage]
 	pins       int
-	referenced bool
-	dirty      bool
+	referenced atomic.Bool
+	dirty      atomic.Bool
 	recLSN     uint64
 	loading    chan struct{}
 	loadErr    error
-	evicting   bool
 }
 type bufferPool struct {
-	mu                      sync.Mutex
-	flushMu                 sync.Mutex
-	available               chan struct{}
-	file                    *directio.File
-	wal                     *wal
-	frames                  map[uint64]*frame
-	clock                   []*frame
-	hand, capacity          int
-	hits, misses, evictions uint64
+	mu                              sync.Mutex
+	flushMu                         sync.Mutex
+	available                       chan struct{}
+	file                            *directio.File
+	wal                             *wal
+	frames                          map[uint64]*frame
+	resident                        sync.Map // page ID -> initialized frame; immutable read views
+	readHits                        atomic.Uint64
+	dirtyCount                      atomic.Int64
+	cleanWake, cleanStop, cleanDone chan struct{}
+	cleanErr                        error // protected by mu
+	demandFlushes                   atomic.Uint64
+	dirtyWaits                      uint64
+	clock                           []*frame
+	hand, capacity                  int
+	hits, misses, evictions         uint64
 }
 
 func newBufferPool(f *directio.File, w *wal, capacity int) *bufferPool {
-	return &bufferPool{file: f, wal: w, frames: make(map[uint64]*frame), capacity: capacity, available: make(chan struct{})}
+	p := &bufferPool{file: f, wal: w, frames: make(map[uint64]*frame), capacity: capacity,
+		cleanWake: make(chan struct{}, 1), cleanStop: make(chan struct{}), cleanDone: make(chan struct{})}
+	go p.cleaner()
+	return p
 }
-func (p *bufferPool) notifyLocked() { close(p.available); p.available = make(chan struct{}) }
+
+func (p *bufferPool) requestClean() {
+	select {
+	case p.cleanWake <- struct{}{}:
+	default:
+	}
+}
+func (p *bufferPool) cleaner() {
+	defer close(p.cleanDone)
+	for {
+		select {
+		case <-p.cleanStop:
+			return
+		case <-p.cleanWake:
+			p.demandFlushes.Add(1)
+			if err := p.flush(); err != nil {
+				p.mu.Lock()
+				p.cleanErr = err
+				p.notifyLocked()
+				p.mu.Unlock()
+				return
+			}
+		}
+	}
+}
+func (p *bufferPool) stopCleaner() {
+	close(p.cleanStop)
+	<-p.cleanDone
+}
+func (p *bufferPool) waitLocked() <-chan struct{} {
+	if p.available == nil {
+		p.available = make(chan struct{})
+	}
+	return p.available
+}
+func (p *bufferPool) notifyLocked() {
+	if p.available != nil {
+		close(p.available)
+		p.available = nil
+	}
+}
+
+// view returns an immutable Go-owned page image without pinning a resident frame.
+// Eviction never mutates that image, and transaction/maintenance epochs prevent
+// logical page ID reuse while a caller can still follow its references. Loading
+// the directory entry linearizes a concurrent eviction; a frame is never reused
+// for another page ID. Writers still pin and latch the current mapped frame.
+func (p *bufferPool) view(id uint64) (*diskPage, error) {
+	if value, ok := p.resident.Load(id); ok {
+		f := value.(*frame)
+		pg := f.decoded.Load()
+		if !f.referenced.Load() {
+			f.referenced.Store(true)
+		}
+		p.readHits.Add(1)
+		return pg, nil
+	}
+	f, err := p.pin(id, false)
+	if err != nil {
+		return nil, err
+	}
+	pg := f.decoded.Load()
+	p.unpin(f)
+	if pg == nil {
+		return nil, ErrCorrupt
+	}
+	return pg, nil
+}
 func (p *bufferPool) removeLocked(f *frame) {
+	p.resident.Delete(f.id)
 	delete(p.frames, f.id)
 	for i, item := range p.clock {
 		if item == f {
@@ -61,6 +138,11 @@ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
 	}
 	for {
 		p.mu.Lock()
+		if p.cleanErr != nil {
+			err := p.cleanErr
+			p.mu.Unlock()
+			return nil, err
+		}
 		if f := p.frames[id]; f != nil {
 			if f.loading != nil {
 				ch := f.loading
@@ -71,64 +153,55 @@ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
 				}
 				continue
 			}
-			if f.evicting {
-				ch := p.available
-				p.mu.Unlock()
-				<-ch
-				continue
-			}
 			f.pins++
-			f.referenced = true
+			f.referenced.Store(true)
 			p.hits++
 			p.mu.Unlock()
 			return f, nil
 		}
 		if len(p.frames) >= p.capacity {
-			var victim *frame
+			var victim, fallback *frame
+			dirty := false
 			for range 2 * len(p.clock) {
 				f := p.clock[p.hand]
 				p.hand = (p.hand + 1) % len(p.clock)
-				if f.pins != 0 || f.loading != nil || f.evicting {
+				if f.pins != 0 || f.loading != nil {
 					continue
 				}
-				if f.referenced {
-					f.referenced = false
+				if f.dirty.Load() {
+					dirty = true
+					continue
+				}
+				fallback = f
+				if f.referenced.Swap(false) {
 					continue
 				}
 				victim = f
 				break
 			}
 			if victim == nil {
-				ch := p.available
+				victim = fallback // Continuous read references must not stall eviction.
+			}
+			if victim == nil {
+				if dirty {
+					p.dirtyWaits++
+					p.requestClean()
+				}
+				ch := p.waitLocked()
 				p.mu.Unlock()
 				<-ch
 				continue
 			}
-			// Keep the old mapping until the write completes, preventing stale reloads.
-			victim.evicting = true
-			victim.pins = 1
-			p.mu.Unlock()
-			err := p.flushFrame(victim)
-			p.mu.Lock()
-			if err != nil {
-				victim.evicting = false
-				victim.pins = 0
-				p.notifyLocked()
-				p.mu.Unlock()
-				return nil, err
-			}
+			// Only durably clean frames are removed. Dirty frames stay mapped
+			// while the shared cleaner writes a batch and forces once.
 			p.removeLocked(victim)
 			p.evictions++
 			p.notifyLocked()
-			// Another loader may have inserted this page while the victim was flushing.
-			if p.frames[id] != nil {
-				p.mu.Unlock()
-				continue
-			}
 		}
 		p.misses++
 		ready := make(chan struct{})
-		f := &frame{id: id, data: directio.Aligned(PageSize), pins: 1, referenced: true, loading: ready}
+		f := &frame{id: id, data: directio.Aligned(PageSize), pins: 1, loading: ready}
+		f.referenced.Store(true)
 		p.frames[id] = f
 		p.clock = append(p.clock, f)
 		p.mu.Unlock()
@@ -153,6 +226,8 @@ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
 		f.loading = nil
 		if err != nil {
 			p.removeLocked(f)
+		} else if f.decoded.Load() != nil {
+			p.resident.Store(id, f)
 		}
 		close(ready)
 		p.notifyLocked()
@@ -170,36 +245,9 @@ func (p *bufferPool) unpin(f *frame) {
 	if f.pins < 0 {
 		panic("negative pin count")
 	}
-	close(p.available)
-	p.available = make(chan struct{})
-}
-func (p *bufferPool) flushFrame(f *frame) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if !f.dirty {
-		return nil
+	if f.pins == 0 {
+		p.notifyLocked()
 	}
-	page := f.decoded.Load()
-	if page == nil {
-		return ErrCorrupt
-	}
-	if err := p.wal.flush(page.lsn); err != nil {
-		return err
-	} // WAL-before-data invariant
-	n, err := p.file.WriteAt(f.data, int64(f.id)*PageSize).Wait()
-	if err != nil {
-		return err
-	}
-	if n != PageSize {
-		return io.ErrShortWrite
-	}
-	// Keep recLSN until a data-file barrier; completion alone does not imply durability.
-	if err = p.file.Sync(); err != nil {
-		return err
-	}
-	f.dirty = false
-	f.recLSN = 0
-	return nil
 }
 
 // flush batches independent dirty pages; concurrent newer versions stay dirty.
@@ -207,9 +255,14 @@ func (p *bufferPool) flush() error {
 	p.flushMu.Lock()
 	defer p.flushMu.Unlock()
 	p.mu.Lock()
+	if p.cleanErr != nil {
+		err := p.cleanErr
+		p.mu.Unlock()
+		return err
+	}
 	frames := make([]*frame, 0, len(p.frames))
 	for _, f := range p.frames {
-		if f.loading != nil || f.evicting {
+		if f.loading != nil || !f.dirty.Load() {
 			continue
 		}
 		f.pins++
@@ -235,7 +288,7 @@ func (p *bufferPool) flush() error {
 		if !f.mu.TryRLock() {
 			continue
 		}
-		if f.dirty {
+		if f.dirty.Load() {
 			pg := f.decoded.Load()
 			if pg == nil {
 				f.mu.RUnlock()
@@ -281,7 +334,8 @@ func (p *bufferPool) flush() error {
 		}
 		pg := im.f.decoded.Load()
 		if pg != nil && pg.lsn == im.lsn {
-			im.f.dirty = false
+			im.f.dirty.Store(false)
+			p.dirtyCount.Add(-1)
 			im.f.recLSN = 0
 		}
 		im.f.mu.Unlock()
@@ -302,7 +356,7 @@ func (p *bufferPool) dirtyTable() map[uint64]uint64 {
 	out := make(map[uint64]uint64)
 	for _, f := range frames {
 		f.mu.RLock()
-		if f.dirty {
+		if f.dirty.Load() {
 			out[f.id] = f.recLSN
 		}
 		f.mu.RUnlock()
@@ -325,9 +379,14 @@ func (p *bufferPool) logPage(f *frame, pg *diskPage, r logRecord) (uint64, error
 	}
 	copy(f.data, b)
 	f.decoded.Store(clonePage(pg))
-	if !f.dirty {
+	p.resident.Store(f.id, f)
+	if !f.dirty.Load() {
 		f.recLSN = lsn
+		p.dirtyCount.Add(1)
 	}
-	f.dirty = true
+	f.dirty.Store(true)
+	if p.dirtyCount.Load() >= int64(p.capacity*3/4) {
+		p.requestClean()
+	}
 	return lsn, nil
 }

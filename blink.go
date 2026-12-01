@@ -20,6 +20,7 @@ type blinkTree struct {
 	splits     sync.Mutex // structural changes only; ordinary readers/writers remain concurrent
 	compare    func([]byte, []byte) int
 	splitCount atomic.Uint64
+	versions   [16]versionShard
 }
 
 func (t *blinkTree) search(p *diskPage, key []byte) (int, bool) {
@@ -324,6 +325,16 @@ func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) {
 
 func (t *blinkTree) writeVersion(tx, previous uint64, value []byte, deleted bool) (uint64, error) {
 	const meta = 32
+	if len(value) <= smallVersionLimit {
+		payload := make([]byte, meta, meta+len(value))
+		binary.LittleEndian.PutUint64(payload, tx)
+		binary.LittleEndian.PutUint64(payload[8:], previous)
+		binary.LittleEndian.PutUint64(payload[16:], uint64(len(value)))
+		if deleted {
+			payload[24] = 1
+		}
+		return t.writeSmallVersion(tx, append(payload, value...))
+	}
 	capacity := PageSize - pageHeaderSize - meta
 	count := max(1, (len(value)+capacity-1)/capacity)
 	ids := make([]uint64, count)
@@ -356,19 +367,10 @@ func (t *blinkTree) writeVersion(tx, previous uint64, value []byte, deleted bool
 			return 0, err
 		}
 	}
-	return ids[0], nil
+	return ids[0] << versionSlotBits, nil
 }
 func (t *blinkTree) loadPage(id uint64) (*diskPage, error) {
-	f, e := t.pool.pin(id, false)
-	if e != nil {
-		return nil, e
-	}
-	defer t.pool.unpin(f)
-	p := f.decoded.Load()
-	if p == nil {
-		return nil, ErrCorrupt
-	}
-	return p, nil
+	return t.pool.view(id)
 }
 
 // Recovery finishes parent propagation interrupted between a sibling-link WAL

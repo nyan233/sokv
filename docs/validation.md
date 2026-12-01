@@ -1,6 +1,16 @@
-# Validation record — v04
+# Validation record — v05
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
+
+## NVMe-oriented layout/cache update — 2026-12-01
+
+The complete implementation passed `go test -race -count=1 -timeout 3m ./...` (engine: 15.833 seconds, direct I/O: 1.480 seconds). After adding the isolated WAL-pressure regression, it and the clean-victim progress test passed with race detection (2.036 seconds). `go vet -tags research ./...` passed. Every package's tests, including research benchmarks, cross-compiled for Linux amd64, Linux arm64 and Windows amd64 with cgo disabled. These cross builds do not validate native kernel behavior. Output and binaries are retained in `/private/tmp/sokv-nvme-optimized.U9LRtn`.
+
+New tests verify resident reads while the pool metadata mutex is held; a clean victim remains available while the flush gate is held; distinct live slots share one page; an old snapshot prevents slot reuse; an eligible slot can be reused without damaging its neighbor and survives reopen; restart removes orphan slots on a live page; empty values and the 2 KiB storage boundary; exact packed-page run-codec round trips and malformed-length rejection; packed WAL random access across 4 KiB boundaries; a torn successor block preserves the durable prefix; online rotation retains the full block containing the requested LSN; transaction preparation avoids unnecessary force; and log-buffer pressure alone drains an uncommitted stream.
+
+The queue protocol test holds a slow request while another finishes, admits a replacement, then verifies no request passes a queued Sync until the older requests have completed. Native Darwin tests verify aligned I/O and Close draining a continuously refilled queue. The unchanged crash/CLR/repeated-undo, snapshot/concurrency-mode, WAL-publication, and tiny-cache mixed writer/reader/vacuum tests all ran in the full race suite. Existing tests that assumed one page per small version now assert reclaimed slots or use larger values when page eviction is the behavior under test.
+
+Benchmark methodology, raw medians, limitations and reproduction commands are recorded in [nvme-optimization-results.md](nvme-optimization-results.md). Resident reads and fixed-work write/space probes show improvements on this host. Continuous raw AIO throughput did **not** show a stable gain; the mechanism is implemented but no NVMe speedup is claimed. Full page images, the transaction visibility contract and durability barriers remain enabled. The new format is v05 and is incompatible with v04.
 
 ## Per-transaction concurrency update — 2026-12-01
 

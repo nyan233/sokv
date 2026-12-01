@@ -25,6 +25,16 @@ func (db *DB) rotateOnline(keep uint64, hook func(string)) error {
 	}
 	cut := int(keep - w.base)
 	from := w.locations[cut].offset
+	// Retain the complete block containing keep; records sharing an aligned
+	// block cannot be independently copied or discarded.
+	for cut > 0 && w.locations[cut-1].offset == from {
+		cut--
+	}
+	keep = w.records[cut].LSN
+	if keep == w.base {
+		w.mu.Unlock()
+		return nil
+	}
 	checkpointLSN := uint64(0)
 	for i := len(w.records) - 1; i >= 0; i-- {
 		if w.records[i].Kind == logCheckpoint {

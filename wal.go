@@ -28,7 +28,7 @@ const (
 )
 const logHeaderSize = 96
 
-var walMagic = []byte("SOKVWAL4")
+var walMagic = []byte("SOKVLG05")
 
 type logRecord struct {
 	Kind                                         uint8
@@ -36,10 +36,20 @@ type logRecord struct {
 	Key, Data                                    []byte
 }
 
-func encodeLog(r logRecord) []byte {
+func encodeRecord(r logRecord) []byte {
 	data := r.Data
-	compressed := false
-	if len(data) >= 256 {
+	codec := byte(0)
+	versionImage := false
+	if len(data) == PageSize && bytes.Equal(data[:8], pageMagic) {
+		kind := binary.LittleEndian.Uint16(data[16:])
+		versionImage = kind == pageVersions
+	}
+	if versionImage {
+		packed := encodePageRuns(data)
+		if len(packed) < len(data) {
+			data, codec = packed, 2
+		}
+	} else if len(data) >= 256 {
 		var dst bytes.Buffer
 		writer := logCompressors.Get().(*flate.Writer)
 		writer.Reset(&dst)
@@ -48,18 +58,18 @@ func encodeLog(r logRecord) []byte {
 		logCompressors.Put(writer)
 		if dst.Len() < len(data) {
 			data = dst.Bytes()
-			compressed = true
+			codec = 1
 		}
 	}
-	size := ((logHeaderSize + len(r.Key) + len(data) + directio.Alignment - 1) / directio.Alignment) * directio.Alignment
-	b := directio.Aligned(size)
+	size := logHeaderSize + len(r.Key) + len(data)
+	b := make([]byte, size)
 	copy(b, walMagic)
 	binary.LittleEndian.PutUint32(b[12:], uint32(size))
 	binary.LittleEndian.PutUint32(b[16:], uint32(len(data)))
 	binary.LittleEndian.PutUint32(b[20:], uint32(len(r.Key)))
 	b[24] = r.Kind
-	if compressed {
-		b[25] = 1
+	if codec != 0 {
+		b[25] = codec
 		binary.LittleEndian.PutUint32(b[28:], uint32(len(r.Data)))
 	}
 	for i, v := range []uint64{r.Page, r.Tx, r.Prev, r.UndoNext, r.Before, r.After, r.LSN} {
@@ -73,9 +83,9 @@ func encodeLog(r logRecord) []byte {
 
 var logCompressors = sync.Pool{New: func() any { w, _ := flate.NewWriter(io.Discard, flate.BestSpeed); return w }}
 
-func decodeLog(b []byte) (logRecord, error) {
+func decodeRecord(b []byte) (logRecord, error) {
 	var r logRecord
-	if len(b) < logHeaderSize || !bytes.Equal(b[:8], walMagic) || binary.LittleEndian.Uint32(b[8:]) != crc32.Checksum(b[12:], checksumTable) {
+	if len(b) < logHeaderSize || !bytes.Equal(b[:8], walMagic) || int(binary.LittleEndian.Uint32(b[12:])) != len(b) || binary.LittleEndian.Uint32(b[8:]) != crc32.Checksum(b[12:], checksumTable) {
 		return r, ErrCorrupt
 	}
 	n, k := int(binary.LittleEndian.Uint32(b[16:])), int(binary.LittleEndian.Uint32(b[20:]))
@@ -83,7 +93,7 @@ func decodeLog(b []byte) (logRecord, error) {
 		return r, ErrCorrupt
 	}
 	r.Kind = b[24]
-	if r.Kind < logBegin || r.Kind > logReclaim || b[25] > 1 {
+	if r.Kind < logBegin || r.Kind > logReclaim || b[25] > 2 {
 		return r, ErrCorrupt
 	}
 	v := []*uint64{&r.Page, &r.Tx, &r.Prev, &r.UndoNext, &r.Before, &r.After, &r.LSN}
@@ -103,6 +113,12 @@ func decodeLog(b []byte) (logRecord, error) {
 			return r, ErrCorrupt
 		}
 		r.Data = data
+	} else if b[25] == 2 {
+		var err error
+		r.Data, err = decodePageRuns(r.Data, int(binary.LittleEndian.Uint32(b[28:])))
+		if err != nil {
+			return r, err
+		}
 	}
 	r.Key = bytes.Clone(b[logHeaderSize+n : logHeaderSize+n+k])
 	return r, nil
@@ -117,7 +133,7 @@ type wal struct {
 	locations     []logLocation
 	unflushed     map[uint64][]byte
 	nextOffset    int64
-	pending       [][]byte
+	pending       []*logBlock
 	last, durable uint64
 	offset        int64
 	err           error
@@ -132,6 +148,7 @@ type wal struct {
 type logLocation struct {
 	offset int64
 	length int
+	within int // logical record position inside its immutable aligned block
 }
 
 func logMetadata(r logRecord) logRecord { r.Key = nil; r.Data = nil; return r }
@@ -152,11 +169,11 @@ func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, err
 		if n < directio.Alignment {
 			break
 		} // incomplete final direct-I/O block
-		if !bytes.Equal(h[:8], walMagic) {
+		if !bytes.Equal(h[:8], walBlockMagic) {
 			return nil, fmt.Errorf("%w: WAL header at %d", ErrCorrupt, w.offset)
 		}
 		length := int(binary.LittleEndian.Uint32(h[12:]))
-		if length < directio.Alignment || length%directio.Alignment != 0 || length > 128*1024*1024 {
+		if length < directio.Alignment || length%directio.Alignment != 0 || length > maxLogBlockSize {
 			return nil, fmt.Errorf("%w: WAL frame length", ErrCorrupt)
 		}
 		if w.offset+int64(length) > size {
@@ -173,19 +190,21 @@ func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, err
 				break
 			}
 		}
-		r, e := decodeLog(b)
+		records, positions, e := decodeLogBlock(b)
 		if e != nil {
 			if w.offset+int64(length) == size {
 				break
 			}
 			return nil, fmt.Errorf("%w: interior WAL frame at %d", e, w.offset)
 		}
-		if r.LSN != w.last+1 {
-			return nil, fmt.Errorf("%w: WAL sequence", ErrCorrupt)
+		for i, r := range records {
+			if r.LSN != w.last+1 {
+				return nil, fmt.Errorf("%w: WAL sequence", ErrCorrupt)
+			}
+			w.records = append(w.records, logMetadata(r))
+			w.locations = append(w.locations, logLocation{offset: w.offset, length: int(binary.LittleEndian.Uint32(b[positions[i]+12:])), within: positions[i]})
+			w.last = r.LSN
 		}
-		w.records = append(w.records, logMetadata(r))
-		w.locations = append(w.locations, logLocation{w.offset, length})
-		w.last = r.LSN
 		w.offset += int64(length)
 	}
 	if w.last < anchor.Checkpoint {
@@ -209,6 +228,7 @@ func (w *wal) append(build func(uint64) (logRecord, error)) (uint64, error) {
 	// Backpressure includes the in-flight batch. The log writer needs no page
 	// latch, so callers can safely wait here while holding their page latch.
 	for w.nextOffset-w.offset >= 8*1024*1024 && w.err == nil {
+		w.requestFlushLocked()
 		ch := w.changed
 		w.mu.Unlock()
 		<-ch
@@ -222,18 +242,40 @@ func (w *wal) append(build func(uint64) (logRecord, error)) (uint64, error) {
 		return 0, err
 	}
 	r.LSN = w.last + 1
-	b := encodeLog(r)
+	if len(r.Data) > maxLogBlockSize || len(r.Key) > maxLogBlockSize {
+		return 0, fmt.Errorf("WAL record exceeds maximum size")
+	}
+	b := encodeRecord(r)
+	if alignLog(logBlockHeaderSize+len(b)) > maxLogBlockSize {
+		return 0, fmt.Errorf("WAL block exceeds maximum size")
+	}
+	var block *logBlock
+	if n := len(w.pending); n != 0 && logBlockHeaderSize+len(w.pending[n-1].data)+len(b) <= targetLogBlockSize {
+		block = w.pending[n-1]
+		w.nextOffset -= int64(block.size())
+	} else {
+		block = &logBlock{offset: w.nextOffset, first: r.LSN}
+		w.pending = append(w.pending, block)
+	}
 	w.records = append(w.records, logMetadata(r))
-	w.locations = append(w.locations, logLocation{w.nextOffset, len(b)})
-	w.nextOffset += int64(len(b))
+	w.locations = append(w.locations, logLocation{offset: block.offset, length: len(b), within: logBlockHeaderSize + len(block.data)})
+	block.data = append(block.data, b...)
+	block.count++
+	w.nextOffset += int64(block.size())
 	w.unflushed[r.LSN] = b
-	w.pending = append(w.pending, b)
 	w.last = r.LSN
+	// Preparation needs no durability barrier. Commit, data-page writeback or
+	// bounded log-buffer pressure requests a force and enables group commit.
+	if w.nextOffset-w.offset >= 8*1024*1024 {
+		w.requestFlushLocked()
+	}
+	return r.LSN, nil
+}
+func (w *wal) requestFlushLocked() {
 	select {
 	case w.wake <- struct{}{}:
 	default:
 	}
-	return r.LSN, nil
 }
 func (w *wal) add(r logRecord) (uint64, error) {
 	return w.append(func(uint64) (logRecord, error) { return r, nil })
@@ -250,6 +292,7 @@ func (w *wal) flush(lsn uint64) error {
 			w.mu.Unlock()
 			return nil
 		}
+		w.requestFlushLocked()
 		ch := w.changed
 		w.mu.Unlock()
 		<-ch
@@ -268,16 +311,19 @@ func (w *wal) record(lsn uint64) (logRecord, error) {
 	loc := w.locations[lsn-w.base]
 	w.mu.Unlock()
 	if b == nil {
-		b = directio.Aligned(loc.length)
-		n, e := w.file.ReadAt(b, loc.offset).Wait()
+		start := loc.within / directio.Alignment * directio.Alignment
+		skip := loc.within - start
+		b = directio.Aligned(alignLog(skip + loc.length))
+		n, e := w.file.ReadAt(b, loc.offset+int64(start)).Wait()
 		if e != nil {
 			return logRecord{}, e
 		}
 		if n != len(b) {
 			return logRecord{}, ErrCorrupt
 		}
+		b = b[skip : skip+loc.length]
 	}
-	return decodeLog(b)
+	return decodeRecord(b)
 }
 func (w *wal) metadata() []logRecord {
 	w.mu.Lock()
@@ -313,12 +359,13 @@ func (w *wal) run() {
 		}
 		size := 0
 		for _, b := range pending {
-			size += len(b)
+			size += b.size()
 		}
 		b := directio.Aligned(size)
 		pos := 0
 		for _, p := range pending {
-			pos += copy(b[pos:], p)
+			p.encode(b[pos : pos+p.size()])
+			pos += p.size()
 		}
 		n, err := w.file.WriteAt(b, offset).Wait()
 		if err == nil && n != len(b) {

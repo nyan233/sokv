@@ -1,7 +1,7 @@
 package sokv
 
-// Transaction and maintenance epochs protect page references held by readers. A page
-// detached at epoch E can be reused only after every reader <= E has finished.
+// Transaction and maintenance epochs protect encoded version/overflow references.
+// A detached slot or page can be reused only after every reader <= E has finished.
 type retiredPage struct{ id, epoch uint64 }
 type retiredState struct{ id, epoch uint64 }
 

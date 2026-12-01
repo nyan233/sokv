@@ -19,9 +19,10 @@ const (
 	pageBranch
 	pageVersion
 	pageOverflow
+	pageVersions // stable slots containing multiple small MVCC versions
 )
 
-var pageMagic = []byte("SOKVPG04")
+var pageMagic = []byte("SOKVPG05")
 var checksumTable = crc32.MakeTable(crc32.Castagnoli)
 var ErrCorrupt = errors.New("sokv: corrupt storage")
 var errMissingPage = errors.New("sokv: missing page")
@@ -99,7 +100,7 @@ func decodePage(b []byte, id uint64) (*diskPage, error) {
 		return nil, fmt.Errorf("%w: page %d checksum/header", ErrCorrupt, id)
 	}
 	p := &diskPage{kind: binary.LittleEndian.Uint16(b[16:]), level: binary.LittleEndian.Uint16(b[18:]), id: binary.LittleEndian.Uint64(b[24:]), lsn: binary.LittleEndian.Uint64(b[32:]), right: binary.LittleEndian.Uint64(b[40:])}
-	if p.id != id || p.kind < pageMeta || p.kind > pageOverflow {
+	if p.id != id || p.kind < pageMeta || p.kind > pageVersions {
 		return nil, fmt.Errorf("%w: page identity/type", ErrCorrupt)
 	}
 	highLen := int(binary.LittleEndian.Uint16(b[48:]))

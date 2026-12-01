@@ -109,7 +109,7 @@ func TestVacuumRetainsActiveUndoAndCommittedPredecessor(t *testing.T) {
 	putTest(t, writer, []byte("new"), []byte("uncommitted"))
 	v, e := db.Vacuum()
 	must(t, e)
-	if v.FirstRetainedLSN != begin {
+	if v.FirstRetainedLSN > begin {
 		t.Fatalf("undo chain lost: %+v", v)
 	}
 	getTest(t, reader, []byte("key"), []byte("committed"))
@@ -124,7 +124,7 @@ func TestVacuumRetainsActiveUndoAndCommittedPredecessor(t *testing.T) {
 	must(t, reader.Close())
 	v, e = db.Vacuum()
 	must(t, e)
-	if db.Stats().LogRecords != 1 || v.ReclaimedPages < 7 {
+	if db.Stats().LogRecords != 1 || v.ReclaimedSlots < 7 {
 		t.Fatalf("undo history not released: %+v", v)
 	}
 	reader = beginTest(t, db, true)
@@ -281,7 +281,22 @@ func TestAutomaticVacuum(t *testing.T) {
 			}
 			must(t, tx.Commit())
 			deadline := time.Now().Add(5 * time.Second)
-			for db.Stats().FreePages < 7 {
+			for {
+				head, err := db.tree.head([]byte("key"))
+				must(t, err)
+				page, err := db.tree.loadPage(head >> versionSlotBits)
+				must(t, err)
+				slots, err := versionSlots(page)
+				must(t, err)
+				live := 0
+				for _, slot := range slots {
+					if len(slot) != 0 {
+						live++
+					}
+				}
+				if live == 1 && db.Stats().WALGeneration > 1 {
+					break
+				}
 				if time.Now().After(deadline) {
 					t.Fatal("automatic reclamation did not run")
 				}

@@ -1,6 +1,6 @@
 # B-link / B+Tree 在 NVMe SSD 上的优化：论文证据与 sokv 落地判断
 
-调研日期：2026-12-01。代码基线：`codex/blink-aries-mvcc`，`0d7e7b7`。这是原始论文核验与工程判断，论文数字不是 sokv 的实测加速比；本地基准另列。保留用户指定的固定 8 KiB 磁盘页。
+调研日期：2026-12-01。后续实现及 A/B 结果见 [nvme-optimization-results.md](nvme-optimization-results.md)，下文的代码瓶颈描述保留为改动前基线。代码基线：`codex/blink-aries-mvcc`，`0d7e7b7`。这是原始论文核验与工程判断，论文数字不是 sokv 的实测加速比；本地基准另列。保留用户指定的固定 8 KiB 磁盘页。
 
 ## 结论与筛选标准
 
@@ -84,7 +84,7 @@ Contention Split 将同页不同热点记录拆开，即使页未满；XMerge �
 
 **sokv 判断：** 参考批量操作和有限预取的调度思想；不采用其 512 B 节点，不将弱持久性数字与现有 durable Commit 比较，也不据此把多写事务退回整个引擎单写。
 
-## 直接对应的代码证据
+## 调研时基线的代码证据（0d7e7b7）
 
 - [`blink.go`](../blink.go) 的 `writeVersion`：即使小 value 也至少分配一个完整版本页，树叶另存 key/head。槽页或小值内联是独立于 B-link 并发算法的空间优化。
 - [`wal.go`](../wal.go) 的 `encodeLog`：每条逻辑记录各自按 `directio.Alignment` 向上取整；批量提交减少 barrier，但不会自动消除这种记录级 padding。
