@@ -2,6 +2,12 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
+## Legacy implementation removal — 2026-12-01
+
+With the owner's explicit deletion instruction, removed all 24 files marked `//go:build ignore` (4,418 lines): the prototype B-tree/B+tree, mmap storage helpers, old cache/freelist/transaction/cursor code, encryption scaffolding and their obsolete tests/benchmarks. The current typed facade, codecs, B-link/MVCC/ARIES engine, native I/O, research benchmarks and YCSB bindings remain in use. Removed the old `MaxPageCacheSize` and unused `MaxFreeListPageCacheSize` configuration fields; callers now configure `BufferPoolPages` directly. No legacy build-ignore files or imports of `internal/sys` remain. `go mod tidy -diff` found no dependency changes.
+
+`go test -race -tags research -count=1 -timeout 5m ./...` passed (engine: 16.351 seconds; direct I/O: 1.476 seconds), as did `go vet -tags research ./...`. The YCSB module's complete race suite passed (bindings: 2.045 seconds). All root-package tests, including research benchmarks, cross-compiled for Linux amd64/arm64 and Windows amd64; native execution was Darwin only. Cross-build artifacts remain in `/private/tmp/sokv-cleanup-validation-q2r0c6_q`. Main and its pre-existing local changes are untouched; no database/test artifacts were deleted.
+
 ## Synchronous direct writes — 2026-12-01
 
 Linux now opens every database file with O_DIRECT | O_SYNC and no longer calls fdatasync after completed writes. Windows adds FILE_FLAG_WRITE_THROUGH to NO_BUFFERING | OVERLAPPED and removes FlushFileBuffers. File.Sync still fences all queues; callers continue checking every Future before advancing durable WAL or clearing dirty pages. Darwin retains F_FULLFSYNC. Retired-bank truncation no longer adds a durability call because the already-durable control record selects the replacement bank. The disk format and transaction interface are unchanged.

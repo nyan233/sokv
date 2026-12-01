@@ -71,7 +71,7 @@ func main() {
 
 `Get` 返回 `(value, found, error)`，`Delete` 返回删除前的值。`Scan(start, end)` 返回 `[start, end)` 的 Begin 快照加自身修改，`nil` 的 end 表示无上限。键按编码后的字节序排列，不支持自定义比较器。扫描目前会把结果收集到内存。
 
-原有泛型入口 `NewBTreeDisk[K,V](config, keyCodec, valueCodec)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 保留在 `api.go`。`DB.Begin(ctx, readOnly)` 和泛型 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。`Uint64Codec` 的大端编码保持数值顺序；JSON 编码不保证任意类型的语义排序。
+泛型入口 `NewBTreeDisk[K,V](config, keyCodec, valueCodec)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 在 `api.go` 中封装当前 B-link/MVCC 引擎。`DB.Begin(ctx, readOnly)` 和泛型 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。`Uint64Codec` 的大端编码保持数值顺序；JSON 编码不保证任意类型的语义排序。
 
 ### 选择并发策略
 
@@ -119,13 +119,15 @@ return tx.Commit()
 
 `IOWorkers` 可设为 1～64，`QueueDepth` 可设为 1～1024；设为 0 使用默认值。这些值控制应用侧 worker 和队列窗口，不配置内核后台线程数，也不保证映射到相同数量的 NVMe 硬件队列。队列满时提交会等待。
 
+缓存容量统一使用 `BufferPoolPages`，默认 1024 页（8 MiB 原始页数据），最少 16 页。旧配置项 `MaxPageCacheSize`、`MaxFreeListPageCacheSize` 已移除。
+
 ## 当前限制
 
 - 回收仍需扫描树、构造键列表；还没有按固定工作预算增量调度。长事务保留历史版本；已经开始写入共享页面的事务还会保留撤销 WAL。乐观事务准备期间不保留撤销 WAL，但私有写集和显式读依赖驻留内存，暂未提供总大小限制或磁盘溢出。数据文件复用空闲页但不缩小；部分空闲槽页由 16 个分片的空间索引管理，索引及 WAL、事务、回收元数据驻留内存。Buffer Pool 容量不代表总内存上限；共享槽页更新仍会复制、记录完整页镜像，并可能产生分片竞争。
 - WAL 打包消除记录级对齐浪费，但每个强制持久化批次仍至少占一个 4 KiB 块。共享版本页反复记录完整镜像仍有写放大；尚无增量 WAL、固定注册缓冲区或 NVMe passthrough。
 - Linux/Darwin 目前仍由完成事件触发忙碌 worker 补位；若全部 worker 都在等待已有 I/O，新到达的请求不能直接唤醒其原生等待。共用准入队列没有读优先调度，Sync 期间的缺页读也需要等待。
 - 结构修改使用一个结构锁；同一叶页修改会短暂串行；没有叶页合并。尚未证明吞吐和延迟满足特定 NVMe 设备目标。
-- 不提供旧格式迁移、加密、旧版 Cursor 接口。旧源文件以 `//go:build ignore` 留存，避免未经批准删除文件。
+- 不提供旧格式迁移、加密、旧版 Cursor 接口。旧 B-tree、mmap 存储、页缓存和配套测试已从本分支移除，可通过 Git 历史查看。
 - 当前开发机实际执行了 macOS 原生 I/O 测试；CI 中已定义 Linux/Windows 原生测试，本轮在本机只验证了交叉编译。交叉编译不等于运行时验证。
 - 恢复测试模拟进程崩溃、日志尾部撕裂和部分结构更新；不替代真实掉电、设备缓存故障及文件系统故障测试。依赖设备和文件系统正确实现持久化屏障。
 

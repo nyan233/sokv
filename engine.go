@@ -44,9 +44,6 @@ type Config struct {
 	VacuumInterval time.Duration
 	// MaxWALBytes triggers earlier reclamation; active writers may pin a larger log.
 	MaxWALBytes int64
-	// Compatibility knobs: converted to page counts if BufferPoolPages is unset.
-	MaxPageCacheSize         int
-	MaxFreeListPageCacheSize int
 }
 type txState struct {
 	State  string
@@ -100,9 +97,6 @@ func Open(config Config) (db *DB, err error) {
 	}
 	if config.BufferPoolPages == 0 {
 		config.BufferPoolPages = 1024
-		if config.MaxPageCacheSize > 0 {
-			config.BufferPoolPages = max(16, config.MaxPageCacheSize/PageSize)
-		}
 	}
 	if config.BufferPoolPages < 16 {
 		return nil, errors.New("BufferPoolPages must be at least 16")
