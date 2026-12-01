@@ -140,11 +140,10 @@ func (s *walFiles) publish(a walAnchor) error {
 	return nil
 }
 func (s *walFiles) reclaimInactive() error {
-	f := s.banks[1-s.anchor.Bank]
-	if err := f.Truncate(0); err != nil {
-		return err
-	}
-	return f.Sync()
+	// The durable control record already selects the other bank. This is only
+	// space reclamation: a crash may leave the old length/content, which recovery
+	// ignores. Reuse truncates again and durably writes the new bank before publish.
+	return s.banks[1-s.anchor.Bank].Truncate(0)
 }
 func (s *walFiles) close() error {
 	var errs []error

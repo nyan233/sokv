@@ -32,7 +32,7 @@ func openBackend(path string, depth, workers int) (backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_OVERLAPPED, 0)
+	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_WRITE_THROUGH|windows.FILE_FLAG_OVERLAPPED, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -164,13 +164,11 @@ func (f *windowsFile) runWorkers(depth, workers int, input <-chan *request) {
 	consumers.Wait()
 }
 func (f *windowsFile) sync() error {
+	// File.Sync drains all completions first. NO_BUFFERING | WRITE_THROUGH
+	// persists each write without a subsequent FlushFileBuffers call.
 	f.mu.Lock()
-	err := f.failed
-	f.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	return windows.FlushFileBuffers(windows.Handle(f.file.Fd()))
+	defer f.mu.Unlock()
+	return f.failed
 }
 func (f *windowsFile) size() (int64, error) {
 	s, e := f.file.Stat()

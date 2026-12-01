@@ -12,7 +12,7 @@ sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的�
 - 普通 `Get/Scan` 不获取事务键锁或页写锁，也不登记读依赖，而是读取原子发布的完整页视图。不同键的写事务可并发，同页修改持有短页锁。`GetForUpdate` 显式保护点读依赖，包括不存在的键。
 - 不提供 SQL 串行化保证；未保护的跨键读依赖仍可能发生 write skew。范围读取不会阻止其他事务插入，其结果仍保持 Begin 快照；`GetForUpdate` 不保护区间或谓词。
 - ARIES 的 analysis / redo / undo、事务 prevLSN、pageLSN、dirty-page recLSN、CLR / undoNextLSN、逻辑撤销，以及不强制数据页落盘的 checkpoint。日志使用可压缩的完整页后镜像实现 redo，树结构动作只 redo、不 undo。
-- STEAL / NO-FORCE Buffer Pool：固定容量，缓存命中直接读取不可变视图，写入和缺页使用 pin/unpin。CLOCK 优先淘汰清洁页；脏页达到容量的 75% 或缺少清洁 victim 时，唤醒共享刷脏器批量写入并统一 Sync。写页前强制对应 WAL 持久化；提交由 WAL 分组持久化完成，不要求全部数据页立即刷盘。
+- STEAL / NO-FORCE Buffer Pool：固定容量，缓存命中直接读取不可变视图，写入和缺页使用 pin/unpin。CLOCK 优先淘汰清洁页；脏页达到容量的 75% 或缺少清洁 victim 时，唤醒共享刷脏器批量提交写入，并等待整批持久化完成。写页前强制对应 WAL 持久化；提交由 WAL 分组持久化完成，不要求全部数据页立即刷盘。
 - 在线 MVCC vacuum：按最老快照冻结版本、清理旧链和墓碑；等待相关读事务退出后才复用页面，并先持久化回收记录。活跃写事务所需的版本与 ARIES 撤销链继续保留。
 - WAL 回收：后台复制所需日志，写事务继续运行；最后在写屏障内追平至多 256 KiB 尾部、持久化控制记录并切换。活跃写事务钉住日志前缀时跳过重复复制。LSN 始终递增，双槽控制记录校验代次及必需 checkpoint。
 - 小于等于 2 KiB 的 value 版本共用固定槽页，稳定槽号支持 MVCC 链和回滚；大值使用独立版本页与溢出页。槽复用同样等待读事务退出，`VacuumStats.ReclaimedSlots` 单独计数。
@@ -22,13 +22,19 @@ sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的�
 
 ## 原生 I/O
 
-| 平台 | 数据缓存策略 | 异步机制 | 要求 |
+| 平台 | 打开与缓存策略 | 异步机制 | 要求 |
 | --- | --- | --- | --- |
-| Linux amd64 / arm64 | `O_DIRECT` | `io_uring` SQ/CQ | 内核支持 READ/WRITE 操作，文件系统支持 direct I/O，允许 io_uring 系统调用 |
+| Linux amd64 / arm64 | `O_DIRECT \| O_SYNC` | `io_uring` SQ/CQ | 内核支持 READ/WRITE 操作，文件系统支持 direct I/O，允许 io_uring 系统调用 |
 | macOS amd64 / arm64 | `F_NOCACHE` | POSIX `aio_read` / `aio_write` | 开启 cgo，安装 Xcode Command Line Tools |
-| Windows | `FILE_FLAG_NO_BUFFERING` | Overlapped I/O + IOCP | 文件系统/设备接受 4 KiB 对齐 |
+| Windows | `FILE_FLAG_NO_BUFFERING \| FILE_FLAG_WRITE_THROUGH` | Overlapped I/O + IOCP | 文件系统/设备接受 4 KiB 对齐 |
 
-平台不能提供所需能力时，打开数据库会报错，不会回退到缓存文件 I/O。macOS 的 `F_NOCACHE` 是该平台的无缓存机制，其语义不能视为 Linux `O_DIRECT` 的逐项等价物。异步请求完成前，缓冲区和控制结构保持存活并固定地址。Linux 使用 `fdatasync`，macOS 使用 `F_FULLFSYNC`，Windows 使用 `FlushFileBuffers` 完成持久化屏障。请求完成后即可补充队列空位，不等待整批最慢的请求；Sync 会暂停新请求准入，等待所有 worker 已接收的请求完成，再执行一次文件级持久化；Truncate 使用同样的跨队列屏障。数据文件默认 `IOWorkers=4`、`QueueDepth=256`（每 worker），Linux 创建 4 个独立 io_uring，合计最多 1024 个在途请求。Linux/Darwin 的每个 worker 是独立的提交/回收循环，由 Go 调度，不固定 OS 线程或 CPU；Darwin 每 worker 的原生 AIO 窗口仍上限 16。Windows 使用一个文件句柄/IOCP、独立提交协程及配置数量的完成线程，总在途窗口为 workers × depth。两个 WAL bank 和控制文件各保留单 worker，同样使用配置的 QueueDepth。
+平台不能提供所需能力时，打开数据库会报错，不会回退到缓存文件 I/O。macOS 的 `F_NOCACHE` 是该平台的无缓存机制，其语义不能视为 Linux `O_DIRECT` 的逐项等价物。异步请求完成前，缓冲区和控制结构保持存活并固定地址。
+
+Linux 的数据文件、两个 WAL bank 和控制文件均以 `O_DIRECT | O_SYNC` 打开，写入成功完成即包含同步持久化，不再调用 `fsync/fdatasync`。Windows 使用 `NO_BUFFERING | WRITE_THROUGH`，不再调用 `FlushFileBuffers`。两者仍使用原生异步提交；同步持久化要求由写请求的完成状态承载。macOS 保留 `F_FULLFSYNC`，因为该平台普通 `O_SYNC` 不提供相同的设备缓存刷新保证，依据见[设计文档](docs/storage-design.md)。WAL 仍先合并逻辑记录再写入，保留 group commit；数据页则每次写入都要求同步持久化，减少独立系统调用不代表吞吐必然提高。
+
+请求完成后即可补充队列空位，不等待整批最慢的请求。内部 `File.Sync` 保留为跨队列屏障：暂停新请求准入、等待所有 worker 已接收的请求完成；Linux/Windows 不追加刷盘调用，macOS 再执行 `F_FULLFSYNC`。每个 Future 的错误仍须单独检查。`Truncate` 使用同样的等待屏障，但不承诺单独截断操作已经持久化。WAL 轮换先持久化新 bank 和控制记录，再截断旧 bank 回收空间。
+
+数据文件默认 `IOWorkers=4`、`QueueDepth=256`（每 worker），Linux 创建 4 个独立 io_uring，合计最多 1024 个在途请求。Linux/Darwin 的每个 worker 是独立的提交/回收循环，由 Go 调度，不固定 OS 线程或 CPU；Darwin 每 worker 的原生 AIO 窗口仍上限 16。Windows 使用一个文件句柄/IOCP、独立提交协程及配置数量的完成线程，总在途窗口为 workers × depth。两个 WAL bank 和控制文件各保留单 worker，同样使用配置的 QueueDepth。
 
 ## 使用
 

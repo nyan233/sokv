@@ -2,6 +2,16 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
+## Synchronous direct writes — 2026-12-01
+
+Linux now opens every database file with O_DIRECT | O_SYNC and no longer calls fdatasync after completed writes. Windows adds FILE_FLAG_WRITE_THROUGH to NO_BUFFERING | OVERLAPPED and removes FlushFileBuffers. File.Sync still fences all queues; callers continue checking every Future before advancing durable WAL or clearing dirty pages. Darwin retains F_FULLFSYNC. Retired-bank truncation no longer adds a durability call because the already-durable control record selects the replacement bank. The disk format and transaction interface are unchanged.
+
+`go test -race -count=1 -timeout 5m ./...` passed on Darwin (engine: 15.438 seconds; direct I/O: 1.436 seconds), as did `go vet -tags research ./...`. The WAL-tail test now replaces a corrupt multi-block tail with a shorter durable append and verifies both the replacement record and the exact file size after a second reopen. Existing tests cover all-worker admission barriers, independent worker progress, 512-request close/reopen, group commit, ARIES recovery and seven WAL/vacuum crash boundaries, including publication before retirement. The Linux native ring test additionally checks the descriptor's actual O_DIRECT and full O_SYNC flags via F_GETFL.
+
+Every package's tests, including research benchmarks, cross-compiled for Linux amd64, Linux arm64 and Windows amd64. These platforms were not executed; the O_SYNC flag assertion therefore remains a compiled, unexecuted test here. Binaries are retained under `/private/tmp/sokv-sync-validation-p0fpv_2t`. There was no power-cut test or new performance measurement; historical YCSB and I/O results describe their recorded revisions. Sources and the standalone-truncation/directory limits are documented in [storage-design.md](storage-design.md).
+
+Implementation: `/private/tmp/sokv-synchronous-direct-io`, branch `codex/synchronous-direct-io`, based on the YCSB comparison branch at `46bc521`. Main and its existing changes are untouched. Test files and artifacts were retained.
+
 ## Embedded KV YCSB comparison — 2026-12-01
 
 The isolated Go 1.25 module in `benchmarks/ycsb` passed `go test -race -count=1 -timeout 3m ./...` (bindings: 2.180 seconds) and `go vet ./...`. Native adapter tests cover record byte ownership, projection, preservation of fields during concurrent same-key updates, namespace-safe ordered scans, deletion, cancellation, reopen and truncated row rejection. Upstream go-ycsb deterministic-value smoke workloads A/B/C/F passed for sokv, bbolt, Badger and Pebble. No storage engine source or root module dependency was changed.

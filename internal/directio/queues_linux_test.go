@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestLinuxIndependentRingsShareExclusiveFile(t *testing.T) {
@@ -20,6 +22,13 @@ func TestLinuxIndependentRingsShareExclusiveFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	linux := f.b.(*linuxFile)
+	flags, err := unix.FcntlInt(linux.file.Fd(), unix.F_GETFL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flags&(unix.O_DIRECT|unix.O_SYNC) != unix.O_DIRECT|unix.O_SYNC {
+		t.Fatalf("file flags %#x do not enable both O_DIRECT and full O_SYNC", flags)
+	}
 	if len(linux.queues) != 4 {
 		t.Fatal("worker count did not create independent rings")
 	}

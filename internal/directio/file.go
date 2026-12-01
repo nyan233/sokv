@@ -54,7 +54,8 @@ func (o Options) Validate() error {
 }
 
 // File owns a bounded admission queue and multiple native I/O workers.
-// Sync/Truncate fence all workers; Close drains accepted I/O without forcing it.
+// Sync/Truncate fence all workers; Close drains accepted I/O without adding a
+// durability barrier. Linux/Windows writes themselves use synchronous durability.
 type File struct {
 	mu       sync.RWMutex
 	closed   bool
@@ -128,6 +129,10 @@ func (f *File) submit(r *request) Future {
 	return future
 }
 
+// Sync waits for all accepted I/O and ensures successful writes are durable.
+// Linux/Windows complete write durability in the write itself; Darwin needs an
+// additional device-cache flush. Callers must still check every Future for errors.
+// Sync does not promise durability of standalone Truncate or directory changes.
 // The write gate excludes new admissions before waiting, making Add/Wait safe.
 // Workers never acquire this gate, so a full queue can still drain.
 func (f *File) Sync() error {
@@ -149,6 +154,9 @@ func (f *File) Size() (int64, error) {
 }
 
 // Truncate drains accepted I/O and excludes new admissions until it returns.
+// Its metadata change is not forced; write a new durable file image before
+// publishing a replacement file's contents. Retirement-only truncation is safe
+// only once no durable reference depends on the retired contents.
 func (f *File) Truncate(n int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

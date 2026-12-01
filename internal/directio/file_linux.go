@@ -54,9 +54,9 @@ type linuxFile struct {
 }
 
 func openBackend(path string, depth, workers int) (backend, error) {
-	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC|unix.O_DIRECT, 0600)
+	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC|unix.O_DIRECT|unix.O_SYNC, 0600)
 	if err != nil {
-		return nil, fmt.Errorf("O_DIRECT open: %w", err)
+		return nil, fmt.Errorf("O_DIRECT | O_SYNC open: %w", err)
 	}
 	if err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		unix.Close(fd)
@@ -200,7 +200,10 @@ func (f *linuxFile) run(depth int, next func() *request) {
 		atomic.StoreUint32(u32(f.cq, f.p.cq.head), head)
 	}
 }
-func (f *linuxFile) sync() error { return unix.Fdatasync(int(f.file.Fd())) }
+
+// File.Sync has already drained every queue. O_SYNC makes each successful write
+// CQE a durability completion; no separate fsync/fdatasync syscall is needed.
+func (f *linuxFile) sync() error { return nil }
 func (f *linuxFile) size() (int64, error) {
 	s, e := f.file.Stat()
 	if e != nil {

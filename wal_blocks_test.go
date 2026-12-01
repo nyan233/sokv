@@ -32,7 +32,15 @@ func TestPackedWALRandomAccessAndTornSuccessor(t *testing.T) {
 	must(t, f.Sync())
 	// A subsequent force uses a new block. Damage its payload as a torn append;
 	// recovery must retain every earlier acknowledged record in the first block.
-	torn := encodeLog(logRecord{Kind: logCommit, LSN: 41, Tx: 7})
+	tail := make([]byte, 2*directio.Alignment)
+	rng := rand.New(rand.NewPCG(5, 19))
+	for i := 0; i < len(tail); i += 8 {
+		binary.LittleEndian.PutUint64(tail[i:], rng.Uint64())
+	}
+	torn := encodeLog(logRecord{Kind: logCommit, LSN: 41, Tx: 7, Data: tail})
+	if len(torn) <= directio.Alignment {
+		t.Fatal("torn tail must exceed the replacement append")
+	}
 	torn[logBlockHeaderSize+32] ^= 1
 	must(t, writeAligned(f, torn, walBankHeaderSize+int64(len(encoded))))
 	must(t, f.Sync())
@@ -59,6 +67,26 @@ func TestPackedWALRandomAccessAndTornSuccessor(t *testing.T) {
 	must(t, err)
 	if !bytes.Equal(preserved, encoded) {
 		t.Fatal("append rewrote a previously durable block")
+	}
+	must(t, w.close())
+	// The replacement is shorter than the discarded tail. Reopen must use its
+	// new file length and record, without finding stale blocks from the old tail.
+	f, err = directio.Open(path, 8)
+	must(t, err)
+	w, err = openWAL(f, anchor, 0)
+	must(t, err)
+	if w.last != lsn {
+		t.Fatalf("recovered replacement LSN %d, want %d", w.last, lsn)
+	}
+	r, err := w.record(lsn)
+	must(t, err)
+	if r.Kind != logAbort || r.Tx != 7 {
+		t.Fatalf("recovered stale tail instead of replacement: %+v", r)
+	}
+	size, err := f.Size()
+	must(t, err)
+	if want := int64(walBankHeaderSize + len(encoded) + directio.Alignment); size != want {
+		t.Fatalf("replacement file size %d, want %d", size, want)
 	}
 	must(t, w.close())
 }

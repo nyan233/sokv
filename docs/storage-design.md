@@ -1,6 +1,6 @@
 # Storage engine design
 
-The v05 format uses fixed 8 KiB pages, 4 KiB direct-I/O alignment and CRC32C. It is incompatible with v02/v03/v04 and the prototype. A database consists of `.data`, `.wal`, `.wal.alt` and `.control`; back up all four files while quiescent. One process owns a database. Native async implementations use Linux io_uring/O_DIRECT, Darwin POSIX AIO/F_NOCACHE and Windows overlapped I/O/IOCP with NO_BUFFERING.
+The v05 format uses fixed 8 KiB pages, 4 KiB direct-I/O alignment and CRC32C. It is incompatible with v02/v03/v04 and the prototype. A database consists of `.data`, `.wal`, `.wal.alt` and `.control`; back up all four files while quiescent. One process owns a database. Native async implementations use Linux io_uring with O_DIRECT | O_SYNC, Darwin POSIX AIO/F_NOCACHE and Windows overlapped I/O/IOCP with NO_BUFFERING | WRITE_THROUGH.
 
 ## Transaction contract
 
@@ -59,7 +59,11 @@ Native I/O concurrency is configurable with `Config.IOWorkers` (default 4, range
 
 A bounded common admission channel holds up to Workers × QueueDepth requests. Workers consume it independently; native windows add up to at most the same configured total on Linux. Darwin has a per-worker window capped at 16. Windows retains a single exclusively opened file handle and IOCP, a submission driver, Workers dedicated completion threads, and a bounded total window of Workers × QueueDepth. Pending OVERLAPPED entries are published under a mutex before issuing I/O, so another thread can safely process immediate completions. Fatal port errors cancel and drain operations before releasing their pinned buffers.
 
-Sync and Truncate acquire the file admission gate exclusively, wait for all accepted requests across every queue, and perform one file operation while later admissions remain excluded. WaitGroup Add runs under shared admission, so it cannot race a zero-count barrier Wait. Completion paths never acquire that gate. Close closes admission, drains all workers, then releases native resources; it does not imply Sync or aggregate per-request errors. Callers must check each Future and the barrier result.
+Sync and Truncate acquire the file admission gate exclusively and wait for all accepted requests across every queue while later admissions remain excluded. On Linux, every database file is opened with O_DIRECT | O_SYNC: a successful write CQE carries synchronized file-integrity completion, so Sync adds no fsync/fdatasync syscall after draining. Windows uses NO_BUFFERING | WRITE_THROUGH with OVERLAPPED; its completed writes likewise need no subsequent FlushFileBuffers. O_SYNC/WRITE_THROUGH do not turn the application submission API into blocking writes. The WAL still batches logical records into one aligned write before acknowledging a group. Data writeback submits multiple page writes, each with its own durability requirement; eliminating a separate flush syscall is not evidence of improved throughput.
+
+Darwin retains F_FULLFSYNC after draining. XNU aliases O_FSYNC to O_SYNC and maps it to IO_SYNC in vnode writes. Apple separately documents F_FULLFSYNC as fsync plus a device-cache flush, and warns that ordinary fsync can leave device-buffered writes reordered or missing after power loss. We therefore do not treat Darwin O_SYNC as an equivalent replacement for the current device-cache durability guarantee. See the Apple sources below; no physical power-cut experiment was performed.
+
+WaitGroup Add runs under shared admission, so it cannot race a zero-count barrier Wait. Completion paths never acquire that gate. Close closes admission, drains all workers, then releases native resources; it adds no durability barrier or per-request error aggregation. Callers must check each Future and the Sync result. Sync promises durability of successful writes, not standalone truncation or parent-directory entries. No new directory-persistence protocol is introduced here.
 
 Busy Linux/Darwin workers replenish after completion events. A newly queued request cannot yet interrupt their native completion waits, even if slots are free; idle workers can receive it immediately. There is no read-priority scheduler. Foreground cache misses can wait behind writeback or the file durability barrier. The common admission mutex/channel and per-request allocation/pinning remain potential software bottlenecks. See [io-workers-results.md](io-workers-results.md) for measured scaling and platform limits.
 
@@ -81,7 +85,9 @@ Long-lived snapshots hold back version reclamation. Read-only and still-private 
 
 After an online data flush, a fuzzy checkpoint establishes a conservative retention LSN: the minimum of its own LSN, dirty-page recLSNs, and every active writer's Begin LSN. The transaction table persists that first LSN directly; retention does not traverse an undo chain or perform its record reads while holding the writer barrier. New writes after capture are automatically in the retained suffix. Round retention down to the first record in its packed block. If this retains the existing first LSN, rotation is skipped instead of copying the same large suffix again.
 
-Copy the durable immutable suffix in 1 MiB chunks to the inactive bank while writers keep appending to the source. Catch up until at most 256 KiB remains. Then take the writer barrier, force/copy the tail, sync the new bank, and publish its generation/bank/first-LSN/mandatory-checkpoint tuple to the alternating CRC-protected control slot. Switch the in-memory index, release the barrier and truncate/sync the retired bank. Existing readers do not wait on this writer barrier. The barrier bounds copied bytes, not elapsed storage latency or index-copy CPU time.
+Copy the durable immutable suffix in 1 MiB chunks to the inactive bank while writers keep appending to the source. Catch up until at most 256 KiB remains. Then take the writer barrier, force/copy the tail, sync the new bank, and publish its generation/bank/first-LSN/mandatory-checkpoint tuple to the alternating CRC-protected control slot. Switch the in-memory index, release the barrier and truncate the retired bank for space reclamation without forcing that truncation. The durable control record already selects the other bank, so recovery ignores retired bytes if the truncation is lost. Reuse truncates again, writes a fresh header and retained suffix, and completes their durability before publishing that bank. Existing readers do not wait on this writer barrier. The barrier bounds copied bytes, not elapsed storage latency or index-copy CPU time.
+
+Torn-tail recovery also does not depend on a standalone durable truncation. If the process crashes before appending again, it can rediscover and discard the same invalid tail. A subsequent durable append persists the replacement bytes and resulting file length before it can be acknowledged or allow data-page writeback.
 
 On open, choose the newest valid control slot and require an exact bank-header match. A torn publication leaves the old slot/bank authoritative. After successful publication the new bank is authoritative; corruption of its named mandatory checkpoint is fatal, not a permissible torn tail. Incomplete final blocks after that checkpoint use ordinary torn-tail recovery. Files are reused, never deleted. An ambiguous publication failure poisons the database before releasing the writer barrier, so waiting commits cannot append to an obsolete bank.
 
@@ -96,5 +102,11 @@ Mode-specific tests cover mixed-mode write skew with and without explicit protec
 - [Lehman and Yao, Efficient Locking for Concurrent Operations on B-Trees](https://www.csd.uoc.gr/~hy460/pdf/p650-lehman.pdf)
 - [Mohan et al., ARIES](https://db.csail.mit.edu/madden/html/aries.pdf)
 - [Linux io_uring UAPI](https://github.com/torvalds/linux/blob/master/include/uapi/linux/io_uring.h)
+- [Linux open(2): O_DIRECT and O_SYNC](https://man7.org/linux/man-pages/man2/open.2.html)
 - [Apple aio_read](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/aio_read.2.html)
+- [Apple XNU fcntl.h: O_FSYNC alias](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/fcntl.h)
+- [Apple XNU vnode write flags](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/vfs/vfs_vnops.c)
+- [Apple fsync(2): device-cache limitations](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fsync.2)
+- [Apple fcntl(2): F_FULLFSYNC](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fcntl.2)
+- [Microsoft CreateFile: NO_BUFFERING with WRITE_THROUGH](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
 - [Microsoft file buffering](https://learn.microsoft.com/windows/win32/fileio/file-buffering)

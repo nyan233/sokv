@@ -211,6 +211,9 @@ func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, err
 		return nil, fmt.Errorf("%w: published WAL checkpoint is missing", ErrCorrupt)
 	}
 	if size != w.offset {
+		// No new state is published by discarding this incomplete tail. A crash
+		// before the next durable append may expose the same tail for repair again;
+		// that append persists its own contents and the resulting file length.
 		if err = f.Truncate(w.offset); err != nil {
 			return nil, err
 		}
