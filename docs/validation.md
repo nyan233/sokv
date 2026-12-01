@@ -2,6 +2,14 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
+## Configurable I/O workers — 2026-12-01
+
+The final multi-worker implementation passed `go test -race -count=1 -timeout 3m ./...` (engine: 15.001 seconds; direct I/O: 1.583 seconds) and `go vet -tags research ./...`. Tests for every package, including research benchmarks, cross-compiled for Linux amd64, Linux arm64 and Windows amd64 with cgo disabled. Only Darwin native I/O was executed; Linux/Windows runtime behavior remains unverified here. Artifacts are retained in `/private/tmp/sokv-multiqueue.MkA4qY`.
+
+Deterministic queue tests hold one worker while an independent request finishes on another, then verify that Sync and Truncate wait across all workers and exclude later admissions until the file operation finishes. A failed force releases admission. Native tests submit 512 writes, force before waiting on Futures, close/reopen, submit 512 reads and close before waiting; every buffer is checked. Engine tests cover defaults of four workers / requested depth 256, explicit settings, commit and reopen under a different worker count. A Linux-specific test checks independent ring descriptors sharing one exclusively locked file; it was cross-compiled, not executed. The existing transaction/MVCC/ARIES/vacuum/crash suite passed with the new defaults.
+
+Five-round, identical-fixture old/new I/O and KV benchmarks are recorded in [io-workers-results.md](io-workers-results.md), with every final sample in [io-workers-samples.csv](io-workers-samples.csv). On Darwin the four native windows are capped at 16 each. Raw random read improved about 10%; raw write and durable commit throughput were flat. KV read results varied widely, so no repeatable overall KV speedup or Linux NVMe/QD-256 benefit is claimed. Exploratory profiles and unsuccessful experiments were retained separately; no speculative performance fix or temporary instrumentation remains in production code. Format v05 is unchanged.
+
 ## NVMe-oriented layout/cache update — 2026-12-01
 
 The complete implementation passed `go test -race -count=1 -timeout 3m ./...` (engine: 15.833 seconds, direct I/O: 1.480 seconds). After adding the isolated WAL-pressure regression, it and the clean-victim progress test passed with race detection (2.036 seconds). `go vet -tags research ./...` passed. Every package's tests, including research benchmarks, cross-compiled for Linux amd64, Linux arm64 and Windows amd64 with cgo disabled. These cross builds do not validate native kernel behavior. Output and binaries are retained in `/private/tmp/sokv-nvme-optimized.U9LRtn`.

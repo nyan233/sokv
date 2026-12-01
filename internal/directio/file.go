@@ -4,7 +4,6 @@ package directio
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 	"unsafe"
@@ -23,21 +22,39 @@ type Future struct{ done chan Result }
 func (f Future) Wait() (int, error) { r := <-f.done; return r.N, r.Err }
 
 type request struct {
-	write   bool
-	buf     []byte
-	off     int64
-	done    chan Result
-	barrier bool
+	write bool
+	buf   []byte
+	off   int64
+	done  chan Result
+	owner *File
 }
 type backend interface {
-	run(depth int, next func() *request)
+	runWorkers(depth, workers int, queue <-chan *request)
 	sync() error
 	size() (int64, error)
 	truncate(int64) error
 	close() error
 }
 
-// File owns a bounded native submission queue. Close drains all submitted I/O.
+const DefaultQueueDepth = 256
+const DefaultWorkers = 4
+
+// Options controls native queue concurrency, not the number of kernel I/O threads.
+// QueueDepth is per worker; the common admission queue holds Workers*QueueDepth.
+type Options struct{ QueueDepth, Workers int }
+
+func (o Options) Validate() error {
+	if o.QueueDepth < 1 || o.QueueDepth > 1024 {
+		return errors.New("queue depth must be in [1,1024]")
+	}
+	if o.Workers < 1 || o.Workers > 64 {
+		return errors.New("I/O workers must be in [1,64]")
+	}
+	return nil
+}
+
+// File owns a bounded admission queue and multiple native I/O workers.
+// Sync/Truncate fence all workers; Close drains accepted I/O without forcing it.
 type File struct {
 	mu       sync.RWMutex
 	closed   bool
@@ -45,6 +62,7 @@ type File struct {
 	stopped  chan struct{}
 	b        backend
 	closeErr error
+	pending  sync.WaitGroup
 }
 
 func Aligned(size int) []byte {
@@ -56,16 +74,34 @@ func Aligned(size int) []byte {
 	return raw[offset : offset+size : offset+size]
 }
 
+// Open retains the single-worker entry point for callers that need one queue.
 func Open(path string, depth int) (*File, error) {
-	if depth < 1 || depth > 1024 {
-		return nil, fmt.Errorf("queue depth must be in [1,1024]")
+	if err := (Options{QueueDepth: depth, Workers: 1}).Validate(); err != nil {
+		return nil, err
 	}
-	b, err := openBackend(path, depth)
+	return OpenWithOptions(path, Options{QueueDepth: depth, Workers: 1})
+}
+
+func OpenWithOptions(path string, opts Options) (*File, error) {
+	if opts.QueueDepth == 0 {
+		opts.QueueDepth = DefaultQueueDepth
+	}
+	if opts.Workers == 0 {
+		opts.Workers = DefaultWorkers
+	}
+	if err := opts.Validate(); err != nil {
+		return nil, err
+	}
+	b, err := openBackend(path, opts.QueueDepth, opts.Workers)
 	if err != nil {
 		return nil, err
 	}
-	f := &File{b: b, queue: make(chan *request, depth), stopped: make(chan struct{})}
-	go f.run(depth)
+	f := &File{b: b, queue: make(chan *request, opts.QueueDepth*opts.Workers), stopped: make(chan struct{})}
+	go func() {
+		defer close(f.stopped)
+		b.runWorkers(opts.QueueDepth, opts.Workers, f.queue)
+		f.closeErr = b.close()
+	}()
 	return f, nil
 }
 
@@ -76,7 +112,7 @@ func (f *File) WriteAt(b []byte, off int64) Future {
 func (f *File) submit(r *request) Future {
 	r.done = make(chan Result, 1)
 	future := Future{r.done}
-	if !r.barrier && (len(r.buf) == 0 || len(r.buf)%Alignment != 0 || r.off < 0 || r.off%Alignment != 0 || uintptr(unsafe.Pointer(&r.buf[0]))%Alignment != 0) {
+	if len(r.buf) == 0 || len(r.buf)%Alignment != 0 || r.off < 0 || r.off%Alignment != 0 || uintptr(unsafe.Pointer(&r.buf[0]))%Alignment != 0 {
 		r.done <- Result{Err: errors.New("directio: buffer, length and offset must be 4096-byte aligned")}
 		return future
 	}
@@ -86,10 +122,23 @@ func (f *File) submit(r *request) Future {
 		r.done <- Result{Err: io.ErrClosedPipe}
 		return future
 	}
+	r.owner = f
+	f.pending.Add(1)
 	f.queue <- r
 	return future
 }
-func (f *File) Sync() error { _, err := f.submit(&request{barrier: true}).Wait(); return err }
+
+// The write gate excludes new admissions before waiting, making Add/Wait safe.
+// Workers never acquire this gate, so a full queue can still drain.
+func (f *File) Sync() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return io.ErrClosedPipe
+	}
+	f.pending.Wait()
+	return f.b.sync()
+}
 func (f *File) Size() (int64, error) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -99,13 +148,14 @@ func (f *File) Size() (int64, error) {
 	return f.b.size()
 }
 
-// Truncate requires exclusive ownership and all previously submitted I/O drained.
+// Truncate drains accepted I/O and excludes new admissions until it returns.
 func (f *File) Truncate(n int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
 		return io.ErrClosedPipe
 	}
+	f.pending.Wait()
 	return f.b.truncate(n)
 }
 func (f *File) Close() error {
@@ -119,48 +169,47 @@ func (f *File) Close() error {
 	return f.closeErr
 }
 
-// next drains only the requests preceding the next durability barrier. Backends
-// refill free slots after each completion, and return after draining all in-flight
-// requests. Consequently Sync never overtakes prior I/O or admits later writes.
-func (f *File) run(depth int) {
-	defer close(f.stopped)
-	for r := range f.queue {
-		if r.barrier {
-			r.done <- Result{Err: f.b.sync()}
-			continue
-		}
-		first := r
-		var barrier *request
-		next := func() *request {
-			if first != nil {
-				r := first
-				first = nil
-				return r
-			}
-			if barrier != nil {
-				return nil
-			}
-			select {
-			case r := <-f.queue:
-				if r != nil && r.barrier {
-					barrier = r
-					return nil
-				}
-				return r
-			default:
-				return nil
-			}
-		}
-		f.b.run(depth, next)
-		if barrier != nil {
-			barrier.done <- Result{Err: f.b.sync()}
-		}
+// complete runs only after the native backend has returned buffer ownership.
+func (r *request) complete(result Result) {
+	r.done <- result
+	if r.owner != nil {
+		r.owner.pending.Done()
 	}
-	f.closeErr = f.b.close()
+}
+
+type nativeQueue interface {
+	run(depth int, next func() *request)
+}
+
+func runQueues(queues []nativeQueue, depth int, input <-chan *request) {
+	var workers sync.WaitGroup
+	workers.Add(len(queues))
+	for _, q := range queues {
+		go func() {
+			defer workers.Done()
+			for first := range input {
+				next := func() *request {
+					if first != nil {
+						r := first
+						first = nil
+						return r
+					}
+					select {
+					case r := <-input:
+						return r
+					default:
+						return nil
+					}
+				}
+				q.run(depth, next)
+			}
+		}()
+	}
+	workers.Wait()
 }
 
 func failRequests(next func() *request, err error) {
 	for r := next(); r != nil; r = next() {
-		r.done <- Result{Err: err}
+		r.complete(Result{Err: err})
 	}
 }

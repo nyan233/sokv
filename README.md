@@ -28,7 +28,7 @@ sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的�
 | macOS amd64 / arm64 | `F_NOCACHE` | POSIX `aio_read` / `aio_write` | 开启 cgo，安装 Xcode Command Line Tools |
 | Windows | `FILE_FLAG_NO_BUFFERING` | Overlapped I/O + IOCP | 文件系统/设备接受 4 KiB 对齐 |
 
-平台不能提供所需能力时，打开数据库会报错，不会回退到缓存文件 I/O。macOS 的 `F_NOCACHE` 是该平台的无缓存机制，其语义不能视为 Linux `O_DIRECT` 的逐项等价物。异步请求完成前，缓冲区和控制结构保持存活并固定地址。Linux 使用 `fdatasync`，macOS 使用 `F_FULLFSYNC`，Windows 使用 `FlushFileBuffers` 完成持久化屏障。请求完成后即可补充队列空位，不等待整批最慢的请求；Sync 会先排空此前请求，再允许后续请求提交。Darwin 每个文件最多保持 16 个原生 AIO 在途，Linux/Windows 使用配置的队列深度。
+平台不能提供所需能力时，打开数据库会报错，不会回退到缓存文件 I/O。macOS 的 `F_NOCACHE` 是该平台的无缓存机制，其语义不能视为 Linux `O_DIRECT` 的逐项等价物。异步请求完成前，缓冲区和控制结构保持存活并固定地址。Linux 使用 `fdatasync`，macOS 使用 `F_FULLFSYNC`，Windows 使用 `FlushFileBuffers` 完成持久化屏障。请求完成后即可补充队列空位，不等待整批最慢的请求；Sync 会暂停新请求准入，等待所有 worker 已接收的请求完成，再执行一次文件级持久化；Truncate 使用同样的跨队列屏障。数据文件默认 `IOWorkers=4`、`QueueDepth=256`（每 worker），Linux 创建 4 个独立 io_uring，合计最多 1024 个在途请求。Linux/Darwin 的每个 worker 是独立的提交/回收循环，由 Go 调度，不固定 OS 线程或 CPU；Darwin 每 worker 的原生 AIO 窗口仍上限 16。Windows 使用一个文件句柄/IOCP、独立提交协程及配置数量的完成线程，总在途窗口为 workers × depth。两个 WAL bank 和控制文件各保留单 worker，同样使用配置的 QueueDepth。
 
 ## 使用
 
@@ -47,7 +47,8 @@ func main() {
         RootDir: "dbset",
         Name: "example",
         BufferPoolPages: 4096, // 32 MiB 原始页数据，解码视图和 WAL/事务元数据另计
-        QueueDepth: 64,
+        IOWorkers: 4,       // 数据文件的原生 I/O worker 数，默认 4
+        QueueDepth: 256,    // 每 worker 的请求深度，默认 256；macOS 原生窗口上限 16
     })
     if err != nil { log.Fatal(err) }
     defer db.Close()
@@ -110,13 +111,16 @@ return tx.Commit()
 - 自动回收默认每分钟执行，当前 WAL 达到 64 MiB 时也会触发检查。`Config.VacuumInterval` 可调整周期，设为负数禁用自动回收；`Config.MaxWALBytes` 可调整阈值。阈值是触发条件，活跃写事务可能使 WAL 超过它。
 - `DB.Stats()` 包含 `FreePages`、`WALBytes`、`WALGeneration`、`FirstLSN` 和 `LastLSN`；`LogRecords` 是当前保留的日志条数；`DirtyPages`、`DemandFlushes`、`DirtyEvictionWaits` 可观察清洁页储备和刷脏压力。后两项分别计刷脏唤醒执行次数、缺页等待事件，均不是物理 Sync 次数。
 
+`IOWorkers` 可设为 1～64，`QueueDepth` 可设为 1～1024；设为 0 使用默认值。这些值控制应用侧 worker 和队列窗口，不配置内核后台线程数，也不保证映射到相同数量的 NVMe 硬件队列。队列满时提交会等待。
+
 ## 当前限制
 
 - 回收仍需扫描树、构造键列表；还没有按固定工作预算增量调度。长事务保留历史版本；已经开始写入共享页面的事务还会保留撤销 WAL。乐观事务准备期间不保留撤销 WAL，但私有写集和显式读依赖驻留内存，暂未提供总大小限制或磁盘溢出。数据文件复用空闲页但不缩小；部分空闲槽页由 16 个分片的空间索引管理，索引及 WAL、事务、回收元数据驻留内存。Buffer Pool 容量不代表总内存上限；共享槽页更新仍会复制、记录完整页镜像，并可能产生分片竞争。
 - WAL 打包消除记录级对齐浪费，但每个强制持久化批次仍至少占一个 4 KiB 块。共享版本页反复记录完整镜像仍有写放大；尚无增量 WAL、固定注册缓冲区或 NVMe passthrough。
+- Linux/Darwin 目前仍由完成事件触发忙碌 worker 补位；若全部 worker 都在等待已有 I/O，新到达的请求不能直接唤醒其原生等待。共用准入队列没有读优先调度，Sync 期间的缺页读也需要等待。
 - 结构修改使用一个结构锁；同一叶页修改会短暂串行；没有叶页合并。尚未证明吞吐和延迟满足特定 NVMe 设备目标。
 - 不提供旧格式迁移、加密、旧版 Cursor 接口。旧源文件以 `//go:build ignore` 留存，避免未经批准删除文件。
-- 当前开发机实际执行了 macOS 原生 I/O 测试；Linux/Windows 的运行测试由 CI 在对应平台执行。交叉编译不等于运行时验证。
+- 当前开发机实际执行了 macOS 原生 I/O 测试；CI 中已定义 Linux/Windows 原生测试，本轮在本机只验证了交叉编译。交叉编译不等于运行时验证。
 - 恢复测试模拟进程崩溃、日志尾部撕裂和部分结构更新；不替代真实掉电、设备缓存故障及文件系统故障测试。依赖设备和文件系统正确实现持久化屏障。
 
 ## 验证
@@ -129,6 +133,8 @@ go test -run '^$' -bench '^BenchmarkBLink' -benchtime=100x
 
 测试只创建新的临时数据库，并将路径记录到测试输出。遵照仓库所有者的规则，测试不删除文件，也不清理旧的 `testdata`；需要自行批准并清理临时产物。`.github/workflows/storage.yml` 定义三平台运行测试及 Linux arm64 编译检查。
 
-本轮实测与复现命令见 [docs/nvme-optimization-results.md](docs/nvme-optimization-results.md)；macOS 本地数字不代表 Linux NVMe 性能。
+多 worker 的配置、跨队列屏障与新旧版本对照见 [docs/io-workers-results.md](docs/io-workers-results.md)。
+
+首轮布局/缓存优化实测与复现命令见 [docs/nvme-optimization-results.md](docs/nvme-optimization-results.md)；macOS 本地数字不代表 Linux NVMe 性能。
 
 设计不变量和源资料见 [docs/storage-design.md](docs/storage-design.md)。MIT License。

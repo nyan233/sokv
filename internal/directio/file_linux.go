@@ -50,9 +50,10 @@ type linuxFile struct {
 	sq, cq, entries []byte
 	p               ringParams
 	failed          error
+	queues          []*linuxFile
 }
 
-func openBackend(path string, depth int) (backend, error) {
+func openBackend(path string, depth, workers int) (backend, error) {
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC|unix.O_DIRECT, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("O_DIRECT open: %w", err)
@@ -61,10 +62,27 @@ func openBackend(path string, depth int) (backend, error) {
 		unix.Close(fd)
 		return nil, fmt.Errorf("database file already in use: %w", err)
 	}
-	f := &linuxFile{file: os.NewFile(uintptr(fd), path), ring: -1}
+	file := os.NewFile(uintptr(fd), path)
+	var queues []*linuxFile
+	for range workers {
+		q, err := newLinuxQueue(file, depth)
+		if err != nil {
+			for _, previous := range queues {
+				previous.closeRing()
+			}
+			file.Close()
+			return nil, err
+		}
+		queues = append(queues, q)
+	}
+	queues[0].queues = queues
+	return queues[0], nil
+}
+func newLinuxQueue(file *os.File, depth int) (*linuxFile, error) {
+	f := &linuxFile{file: file, ring: -1}
+	var err error
 	r, _, errno := unix.Syscall(unix.SYS_IO_URING_SETUP, uintptr(depth), uintptr(unsafe.Pointer(&f.p)), 0)
 	if errno != 0 {
-		f.file.Close()
 		return nil, fmt.Errorf("%w: io_uring_setup: %v", ErrUnavailable, errno)
 	}
 	f.ring = int(r)
@@ -85,12 +103,19 @@ func openBackend(path string, depth int) (backend, error) {
 		f.entries, err = unix.Mmap(f.ring, 0x10000000, int(f.p.sqEntries)*64, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
 	}
 	if err != nil {
-		f.close()
+		f.closeRing()
 		return nil, err
 	}
 	return f, nil
 }
 func u32(b []byte, off uint32) *uint32 { return (*uint32)(unsafe.Pointer(&b[off])) }
+func (f *linuxFile) runWorkers(depth, workers int, input <-chan *request) {
+	queues := make([]nativeQueue, len(f.queues))
+	for i, q := range f.queues {
+		queues[i] = q
+	}
+	runQueues(queues, depth, input)
+}
 func (f *linuxFile) run(depth int, next func() *request) {
 	if f.failed != nil {
 		failRequests(next, f.failed)
@@ -145,7 +170,7 @@ func (f *linuxFile) run(depth int, next func() *request) {
 					e := (*sqEntry)(unsafe.Pointer(&f.entries[(at&mask)*64]))
 					i := int(e.userData) - 1
 					pins[i].Unpin()
-					reqs[i].done <- Result{Err: f.failed}
+					reqs[i].complete(Result{Err: f.failed})
 					reqs[i] = nil
 					remaining--
 				}
@@ -167,7 +192,7 @@ func (f *linuxFile) run(depth int, next func() *request) {
 				result = Result{Err: f.failed}
 			}
 			pins[i].Unpin()
-			r.done <- result
+			r.complete(result)
 			reqs[i] = nil
 			head++
 			remaining--
@@ -186,6 +211,13 @@ func (f *linuxFile) size() (int64, error) {
 func (f *linuxFile) truncate(n int64) error { return f.file.Truncate(n) }
 func (f *linuxFile) close() error {
 	var errs []error
+	for _, q := range f.queues {
+		errs = append(errs, q.closeRing())
+	}
+	return errors.Join(append(errs, f.file.Close())...)
+}
+func (f *linuxFile) closeRing() error {
+	var errs []error
 	if f.ring >= 0 {
 		errs = append(errs, unix.Close(f.ring))
 	}
@@ -198,5 +230,5 @@ func (f *linuxFile) close() error {
 	if f.sq != nil {
 		errs = append(errs, unix.Munmap(f.sq))
 	}
-	return errors.Join(append(errs, f.file.Close())...)
+	return errors.Join(errs...)
 }

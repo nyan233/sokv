@@ -48,7 +48,7 @@ import (
 
 type darwinFile struct{ file *os.File }
 
-func openBackend(path string, depth int) (backend, error) {
+func openBackend(path string, depth, workers int) (backend, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
 		return nil, err
@@ -61,6 +61,13 @@ func openBackend(path string, depth int) (backend, error) {
 		return fail(fmt.Errorf("F_NOCACHE: %w", err))
 	}
 	return &darwinFile{f}, nil
+}
+func (f *darwinFile) runWorkers(depth, workers int, input <-chan *request) {
+	queues := make([]nativeQueue, workers)
+	for i := range queues {
+		queues[i] = &darwinFile{file: f.file}
+	}
+	runQueues(queues, depth, input)
 }
 func (f *darwinFile) run(depth int, next func() *request) {
 	// Darwin has a low per-process AIO limit. Keep a bounded native window,
@@ -89,7 +96,7 @@ func (f *darwinFile) run(depth int, next func() *request) {
 				cbs[i] = C.sokv_aio(C.int(f.file.Fd()), unsafe.Pointer(&r.buf[0]), C.size_t(len(r.buf)), C.longlong(r.off), wr, &err)
 				if cbs[i] == nil {
 					pins[i].Unpin()
-					r.done <- Result{Err: unix.Errno(err)}
+					r.complete(Result{Err: unix.Errno(err)})
 					continue
 				}
 				reqs[i] = r
@@ -108,7 +115,7 @@ func (f *darwinFile) run(depth int, next func() *request) {
 		if err != 0 {
 			result = Result{Err: unix.Errno(err)}
 		}
-		reqs[i].done <- result
+		reqs[i].complete(result)
 		reqs[i], cbs[i] = nil, nil
 		remaining--
 	}

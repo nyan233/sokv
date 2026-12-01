@@ -28,9 +28,15 @@ var (
 // Config creates a new-format database in RootDir/Name.{data,wal,wal.alt,control}. Old prototype
 // files are not migrated or overwritten. All data and WAL I/O bypasses OS caching.
 type Config struct {
-	RootDir          string
-	Name             string
-	BufferPoolPages  int
+	RootDir         string
+	Name            string
+	BufferPoolPages int
+	// IOWorkers controls data-file submission/completion workers (default 4).
+	// WAL banks and the control file each retain one worker.
+	IOWorkers int
+	// QueueDepth is the requested maximum in-flight I/O per worker (default 256),
+	// including the single workers for WAL banks and the control file.
+	// The Darwin backend caps each native window at 16.
 	QueueDepth       int
 	GroupCommitDelay time.Duration
 	FlushInterval    time.Duration
@@ -102,7 +108,13 @@ func Open(config Config) (db *DB, err error) {
 		return nil, errors.New("BufferPoolPages must be at least 16")
 	}
 	if config.QueueDepth == 0 {
-		config.QueueDepth = 64
+		config.QueueDepth = directio.DefaultQueueDepth
+	}
+	if config.IOWorkers == 0 {
+		config.IOWorkers = directio.DefaultWorkers
+	}
+	if err := (directio.Options{Workers: config.IOWorkers, QueueDepth: config.QueueDepth}).Validate(); err != nil {
+		return nil, err
 	}
 	if config.GroupCommitDelay == 0 {
 		config.GroupCommitDelay = 200 * time.Microsecond
@@ -125,7 +137,7 @@ func Open(config Config) (db *DB, err error) {
 	if err = os.MkdirAll(config.RootDir, 0700); err != nil {
 		return nil, err
 	}
-	data, err := directio.Open(filepath.Join(config.RootDir, config.Name+".data"), config.QueueDepth)
+	data, err := directio.OpenWithOptions(filepath.Join(config.RootDir, config.Name+".data"), directio.Options{Workers: config.IOWorkers, QueueDepth: config.QueueDepth})
 	if err != nil {
 		return nil, err
 	}
