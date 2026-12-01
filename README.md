@@ -133,6 +133,8 @@ go test -run '^$' -bench '^BenchmarkBLink' -benchtime=100x
 
 测试只创建新的临时数据库，并将路径记录到测试输出。遵照仓库所有者的规则，测试不删除文件，也不清理旧的 `testdata`；需要自行批准并清理临时产物。`.github/workflows/storage.yml` 定义三平台运行测试及 Linux arm64 编译检查。
 
+go-ycsb 的 sokv / bbolt / Badger / Pebble 独立测试模块见 [benchmarks/ycsb](benchmarks/ycsb/README.md)，实测结果见 [docs/ycsb-kv-results.md](docs/ycsb-kv-results.md)。
+
 多 worker 的配置、跨队列屏障与新旧版本对照见 [docs/io-workers-results.md](docs/io-workers-results.md)。
 
 首轮布局/缓存优化实测与复现命令见 [docs/nvme-optimization-results.md](docs/nvme-optimization-results.md)；macOS 本地数字不代表 Linux NVMe 性能。

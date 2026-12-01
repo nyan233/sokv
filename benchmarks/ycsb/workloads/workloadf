@@ -1,0 +1,20 @@
+# go-ycsb core: 10 fields x 100 bytes, hashed keys, uniform requests.
+workload=core
+recordcount=20000
+operationcount=20000
+threadcount=8
+fieldcount=10
+fieldlength=100
+fieldlengthdistribution=constant
+readallfields=true
+writeallfields=false
+insertorder=hashed
+requestdistribution=uniform
+readproportion=0.5
+updateproportion=0
+insertproportion=0
+scanproportion=0
+readmodifywriteproportion=0.5
+cache_mib=32
+batch.size=1
+warmuptime=0

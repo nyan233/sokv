@@ -2,6 +2,12 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
+## Embedded KV YCSB comparison — 2026-12-01
+
+The isolated Go 1.25 module in `benchmarks/ycsb` passed `go test -race -count=1 -timeout 3m ./...` (bindings: 2.180 seconds) and `go vet ./...`. Native adapter tests cover record byte ownership, projection, preservation of fields during concurrent same-key updates, namespace-safe ordered scans, deletion, cancellation, reopen and truncated row rejection. Upstream go-ycsb deterministic-value smoke workloads A/B/C/F passed for sokv, bbolt, Badger and Pebble. No storage engine source or root module dependency was changed.
+
+The three-round matrix completed 144 verified samples and 18,442,368 timed logical operations without errors. Four additional 65,536-operation A samples also passed. Every sample was closed, reopened and its complete initial key set checked for record shape. This is not a physical power-cut test. Durability/cache differences, raw samples, p99 and reproducible commands are in [ycsb-kv-results.md](ycsb-kv-results.md); native execution was Darwin only. Data and logs remain under `/private/tmp/sokv-ycsb-results` and `/private/tmp/sokv-ycsb-long-a`.
+
 ## Configurable I/O workers — 2026-12-01
 
 The final multi-worker implementation passed `go test -race -count=1 -timeout 3m ./...` (engine: 15.001 seconds; direct I/O: 1.583 seconds) and `go vet -tags research ./...`. Tests for every package, including research benchmarks, cross-compiled for Linux amd64, Linux arm64 and Windows amd64 with cgo disabled. Only Darwin native I/O was executed; Linux/Windows runtime behavior remains unverified here. Artifacts are retained in `/private/tmp/sokv-multiqueue.MkA4qY`.
