@@ -17,13 +17,6 @@ import (
 	"github.com/nyan233/sokv/internal/directio"
 )
 
-type Isolation uint8
-
-const (
-	ReadCommitted Isolation = iota
-	Serializable
-)
-
 var (
 	ErrClosed        = errors.New("sokv: database is closed")
 	ErrTxClosed      = errors.New("sokv: transaction is closed")
@@ -52,6 +45,7 @@ type Config struct {
 type txState struct {
 	State  string
 	Last   uint64
+	First  uint64 // Begin LSN; retention must not walk an active undo chain under a writer barrier
 	Commit uint64
 }
 type checkpoint struct {
@@ -72,6 +66,11 @@ type DB struct {
 	tree          *blinkTree
 	locks         *lockManager
 	checkpointMu  sync.RWMutex
+	maintenanceMu sync.Mutex
+	readEpoch     uint64
+	readers       map[uint64]uint64
+	retired       []retiredPage
+	retiredStates []retiredState
 	stateMu       sync.Mutex
 	states        map[uint64]txState
 	nextTx, clock uint64
@@ -217,24 +216,25 @@ func (db *DB) status(id uint64) txState {
 func (db *DB) setLast(id, lsn uint64) {
 	db.stateMu.Lock()
 	s := db.states[id]
+	if s.First == 0 {
+		s.First = lsn
+	}
 	s.Last = lsn
 	db.states[id] = s
 	db.stateMu.Unlock()
 }
-func (db *DB) readClock() uint64 { db.stateMu.Lock(); defer db.stateMu.Unlock(); return db.clock }
 
-func (db *DB) Begin(ctx context.Context, isolation Isolation, readOnly bool) (*Transaction, error) {
+func (db *DB) Begin(ctx context.Context, readOnly bool) (*Transaction, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if isolation != ReadCommitted && isolation != Serializable {
-		return nil, errors.New("unsupported isolation level")
+	if !readOnly {
+		db.checkpointMu.RLock()
+		defer db.checkpointMu.RUnlock()
 	}
-	db.checkpointMu.RLock()
-	defer db.checkpointMu.RUnlock()
 	db.stateMu.Lock()
 	if db.closing {
 		db.stateMu.Unlock()
@@ -245,15 +245,26 @@ func (db *DB) Begin(ctx context.Context, isolation Isolation, readOnly bool) (*T
 		db.stateMu.Unlock()
 		return nil, e
 	}
+	if db.nextTx >= vacuumOwner-1 {
+		db.stateMu.Unlock()
+		return nil, errors.New("transaction IDs exhausted")
+	}
 	db.nextTx++
 	id := db.nextTx
 	db.states[id] = txState{State: "active"}
 	db.active.Add(1)
+	db.readEpoch++
+	epoch, snapshot := db.readEpoch, db.clock
+	if db.readers == nil {
+		db.readers = make(map[uint64]uint64)
+	}
+	db.readers[epoch] = snapshot
 	db.stateMu.Unlock()
-	tx := &Transaction{db: db, id: id, ctx: ctx, isolation: isolation, readOnly: readOnly}
+	tx := &Transaction{db: db, id: id, ctx: ctx, readOnly: readOnly, snapshot: snapshot, epoch: epoch}
 	if !readOnly {
 		lsn, e := db.wal.add(logRecord{Kind: logBegin, Tx: id})
 		if e != nil {
+			db.leaveRead(epoch)
 			db.active.Done()
 			db.poison(e)
 			return nil, e
@@ -306,6 +317,8 @@ func (db *DB) Close() error {
 		db.active.Wait()
 		close(db.stop)
 		<-db.stopped
+		db.maintenanceMu.Lock()
+		defer db.maintenanceMu.Unlock()
 		db.checkpointMu.Lock()
 		defer db.checkpointMu.Unlock()
 		db.closeErr = errors.Join(db.pool.flush(), db.wal.close(), db.walFiles.close(), db.pool.file.Close())
@@ -392,6 +405,22 @@ func (db *DB) recover() error {
 	db.tree.next.Store(max(next, 1))
 	// Analysis: reconstruct winners/losers and the dirty page table.
 	for _, r := range records[start:] {
+		if r.Kind == logReclaim {
+			record, err := db.wal.record(r.LSN)
+			if err != nil {
+				return err
+			}
+			if len(record.Data)%8 != 0 {
+				return ErrCorrupt
+			}
+			for off := 0; off < len(record.Data); off += 8 {
+				id := binary.LittleEndian.Uint64(record.Data[off:])
+				if id == 0 || id >= next || free[id] {
+					return ErrCorrupt
+				}
+				free[id] = true
+			}
+		}
 		db.nextTx = max(db.nextTx, r.Tx)
 		if r.Kind == logSystem || r.Kind == logUpdate || r.Kind == logCLR {
 			delete(free, r.Page)
@@ -407,6 +436,7 @@ func (db *DB) recover() error {
 		switch r.Kind {
 		case logBegin:
 			s.State = "active"
+			s.First = r.LSN
 		case logCommit:
 			db.clock++
 			s.State = "committed"
@@ -454,10 +484,10 @@ func (db *DB) recover() error {
 			return e
 		}
 		f.mu.Lock()
-		old := f.decoded
+		old := f.decoded.Load()
 		if old == nil || old.lsn < r.LSN {
 			copy(f.data, r.Data)
-			f.decoded = pg
+			f.decoded.Store(pg)
 			if !f.dirty {
 				f.recLSN = r.LSN
 			}
@@ -560,5 +590,30 @@ func (db *DB) recover() error {
 	if e = db.wal.flush(last); e != nil {
 		return e
 	}
-	return db.pool.flush()
+	if e = db.pool.flush(); e != nil {
+		return e
+	}
+	// Restart has no readers/writers: sweep orphan allocations left by a crash.
+	marked, creators, e := db.reachablePages()
+	if e != nil {
+		return e
+	}
+	oldFree := slices.Clone(db.tree.free)
+	pruned := false
+	db.tree.free = nil
+	for id := uint64(1); id < db.tree.next.Load(); id++ {
+		if !marked[id] {
+			db.tree.free = append(db.tree.free, id)
+		}
+	}
+	for id, state := range db.states {
+		if (state.State == "committed" || state.State == "aborted") && !creators[id] {
+			delete(db.states, id)
+			pruned = true
+		}
+	}
+	if pruned || !slices.Equal(oldFree, db.tree.free) {
+		_, e = db.vacuumCheckpoint()
+	}
+	return e
 }

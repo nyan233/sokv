@@ -3,6 +3,7 @@ package sokv
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -21,18 +22,19 @@ func TestVacuumReusesPagesAndRecyclesWAL(t *testing.T) {
 	db := openTest(t, c)
 	value := bytes.Repeat([]byte("v"), 2*PageSize)
 	for range 20 {
-		tx := beginTest(t, db, ReadCommitted, false)
+		tx := beginTest(t, db, false)
 		putTest(t, tx, []byte("live"), value)
 		putTest(t, tx, []byte("deleted"), value)
 		must(t, tx.Commit())
 	}
-	tx := beginTest(t, db, ReadCommitted, false)
+	tx := beginTest(t, db, false)
 	_, _, e := tx.Delete([]byte("deleted"))
 	must(t, e)
 	must(t, tx.Commit())
-	// An idle reader retains no statement snapshot and must not pin old history.
-	reader := beginTest(t, db, Serializable, true)
+	// Closing the reader releases its Begin snapshot before reclaiming pages.
+	reader := beginTest(t, db, true)
 	getTest(t, reader, []byte("live"), value)
+	must(t, reader.Close())
 	before := db.Stats()
 	next := db.tree.next.Load()
 	v, e := db.Vacuum()
@@ -40,8 +42,6 @@ func TestVacuumReusesPagesAndRecyclesWAL(t *testing.T) {
 	if v.ReclaimedPages < 100 || v.RemovedKeys != 1 || v.FrozenVersions != 1 || v.RemovedTransactions != 21 {
 		t.Fatalf("unexpected reclamation: %+v", v)
 	}
-	getTest(t, reader, []byte("live"), value)
-	must(t, reader.Close())
 	stats := db.Stats()
 	if stats.LogRecords != 1 || stats.FirstLSN <= before.LastLSN || stats.WALBytes >= before.WALBytes/10 {
 		t.Fatalf("WAL did not shrink: before=%+v after=%+v", before, stats)
@@ -55,7 +55,7 @@ func TestVacuumReusesPagesAndRecyclesWAL(t *testing.T) {
 	for round := range 5 {
 		value[0] = byte(round)
 		for range 8 {
-			tx = beginTest(t, db, ReadCommitted, false)
+			tx = beginTest(t, db, false)
 			putTest(t, tx, []byte("live"), value)
 			must(t, tx.Commit())
 		}
@@ -63,7 +63,7 @@ func TestVacuumReusesPagesAndRecyclesWAL(t *testing.T) {
 		must(t, db.Checkpoint())
 		must(t, db.Close())
 		db = openTest(t, c)
-		reader = beginTest(t, db, ReadCommitted, true)
+		reader = beginTest(t, db, true)
 		getTest(t, reader, []byte("live"), value)
 		_, ok, err := reader.Get([]byte("deleted"))
 		must(t, err)
@@ -95,11 +95,11 @@ func assertInactiveEmpty(t *testing.T, db *DB) {
 
 func TestVacuumRetainsActiveUndoAndCommittedPredecessor(t *testing.T) {
 	db := openTest(t, testConfig(artifactDir(t)))
-	tx := beginTest(t, db, ReadCommitted, false)
+	tx := beginTest(t, db, false)
 	putTest(t, tx, []byte("key"), []byte("committed"))
 	must(t, tx.Commit())
-	reader := beginTest(t, db, ReadCommitted, true)
-	writer := beginTest(t, db, ReadCommitted, false)
+	reader := beginTest(t, db, true)
+	writer := beginTest(t, db, false)
 	begin := writer.last
 	for i := range 5 {
 		putTest(t, writer, []byte("key"), []byte(fmt.Sprint(i)))
@@ -121,37 +121,47 @@ func TestVacuumRetainsActiveUndoAndCommittedPredecessor(t *testing.T) {
 	if ok {
 		t.Fatal("rollback lost after recycling")
 	}
+	must(t, reader.Close())
 	v, e = db.Vacuum()
 	must(t, e)
 	if db.Stats().LogRecords != 1 || v.ReclaimedPages < 7 {
 		t.Fatalf("undo history not released: %+v", v)
 	}
+	reader = beginTest(t, db, true)
 	getTest(t, reader, []byte("key"), []byte("committed"))
 	must(t, reader.Close())
 	must(t, db.Close())
 }
 
-func TestVacuumWaitsForStatementAndAllowsIdleTransactions(t *testing.T) {
+func TestVacuumPreservesBeginSnapshotWithoutWaiting(t *testing.T) {
 	db := openTest(t, testConfig(artifactDir(t)))
-	reader := beginTest(t, db, ReadCommitted, true)
-	db.checkpointMu.RLock() // A running statement owns this barrier until materialization completes.
-	started, done := make(chan struct{}), make(chan error, 1)
-	go func() { close(started); _, e := db.Vacuum(); done <- e }()
-	<-started
-	select {
-	case err := <-done:
-		db.checkpointMu.RUnlock()
-		t.Fatalf("reclaimed during statement: %v", err)
-	case <-time.After(20 * time.Millisecond):
+	seed := beginTest(t, db, false)
+	putTest(t, seed, []byte("key"), []byte("old"))
+	must(t, seed.Commit())
+	reader := beginTest(t, db, true)
+	for range 10 {
+		w := beginTest(t, db, false)
+		putTest(t, w, []byte("key"), []byte("new"))
+		must(t, w.Commit())
 	}
-	db.checkpointMu.RUnlock()
+	done := make(chan error, 1)
+	go func() { _, err := db.Vacuum(); done <- err }()
 	select {
 	case err := <-done:
 		must(t, err)
 	case <-time.After(5 * time.Second):
-		t.Fatal("idle read transaction blocked reclamation")
+		t.Fatal("vacuum waited for an idle reader")
+	}
+	getTest(t, reader, []byte("key"), []byte("old"))
+	if db.Stats().FreePages != 0 {
+		t.Fatal("old snapshot's history recycled")
 	}
 	must(t, reader.Close())
+	v, err := db.Vacuum()
+	must(t, err)
+	if v.ReclaimedPages < 10 {
+		t.Fatalf("snapshot history retained after close: %+v", v)
+	}
 	must(t, db.Close())
 }
 
@@ -160,7 +170,7 @@ func TestVacuumConcurrentSnapshotsAndWriters(t *testing.T) {
 	c.FlushInterval = time.Millisecond
 	c.BufferPoolPages = 16
 	db := openTest(t, c)
-	seed := beginTest(t, db, ReadCommitted, false)
+	seed := beginTest(t, db, false)
 	for i := range 48 {
 		putTest(t, seed, longKey(i), []byte("0"))
 	}
@@ -172,21 +182,21 @@ func TestVacuumConcurrentSnapshotsAndWriters(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for n := range 20 {
-				tx, e := db.Begin(context.Background(), ReadCommitted, false)
+				tx, e := db.Begin(context.Background(), false)
 				if e != nil {
-					errs <- e
+					errs <- fmt.Errorf("writer: %w", e)
 					return
 				}
 				for i := range 24 {
 					_, e = tx.Put(longKey(worker*24+i), []byte(fmt.Sprint(n)))
 					if e != nil {
 						tx.Close()
-						errs <- e
+						errs <- fmt.Errorf("writer: %w", e)
 						return
 					}
 				}
 				if e = tx.Commit(); e != nil {
-					errs <- e
+					errs <- fmt.Errorf("writer: %w", e)
 					return
 				}
 			}
@@ -196,15 +206,15 @@ func TestVacuumConcurrentSnapshotsAndWriters(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range 35 {
-				tx, e := db.Begin(context.Background(), ReadCommitted, true)
+				tx, e := db.Begin(context.Background(), true)
 				if e != nil {
-					errs <- e
+					errs <- fmt.Errorf("reader: %w", e)
 					return
 				}
 				rows, e := tx.Scan(nil, nil)
 				tx.Close()
 				if e != nil {
-					errs <- e
+					errs <- fmt.Errorf("reader: %w", e)
 					return
 				}
 				if len(rows) != 48 {
@@ -224,7 +234,7 @@ func TestVacuumConcurrentSnapshotsAndWriters(t *testing.T) {
 		defer wg.Done()
 		for range 20 {
 			if _, e := db.Vacuum(); e != nil {
-				errs <- e
+				errs <- fmt.Errorf("maintenance: %w", e)
 				return
 			}
 		}
@@ -238,7 +248,7 @@ func TestVacuumConcurrentSnapshotsAndWriters(t *testing.T) {
 	must(t, e)
 	must(t, db.Close())
 	db = openTest(t, c)
-	read := beginTest(t, db, ReadCommitted, true)
+	read := beginTest(t, db, true)
 	rows, e := read.Scan(nil, nil)
 	must(t, e)
 	if len(rows) != 48 {
@@ -264,7 +274,7 @@ func TestAutomaticVacuum(t *testing.T) {
 				c.MaxWALBytes = 8192
 			}
 			db := openTest(t, c)
-			tx := beginTest(t, db, ReadCommitted, false)
+			tx := beginTest(t, db, false)
 			for range 8 {
 				putTest(t, tx, []byte("key"), []byte("value"))
 			}
@@ -288,7 +298,7 @@ func TestVacuumCrashHelper(t *testing.T) {
 	}
 	db := openTest(t, testConfig(dir))
 	for n := range 4 {
-		tx := beginTest(t, db, ReadCommitted, false)
+		tx := beginTest(t, db, false)
 		for _, key := range []string{"safe", "undo", "deleted"} {
 			putTest(t, tx, []byte(key), []byte(fmt.Sprint(n)))
 		}
@@ -296,20 +306,23 @@ func TestVacuumCrashHelper(t *testing.T) {
 	}
 	_, e := db.Vacuum()
 	must(t, e) // Exercise a noninitial generation and recycled pages.
-	tx := beginTest(t, db, ReadCommitted, false)
+	tx := beginTest(t, db, false)
 	putTest(t, tx, []byte("safe"), []byte("4"))
 	_, _, e = tx.Delete([]byte("deleted"))
 	must(t, e)
 	must(t, tx.Commit())
-	loser := beginTest(t, db, ReadCommitted, false)
+	loser := beginTest(t, db, false)
 	for range 3 {
 		putTest(t, loser, []byte("undo"), []byte("loser"))
 	}
 	putTest(t, loser, []byte("new"), []byte("loser"))
 	if phase == "copy" {
 		// Force multiple copy chunks, then crash after the first incomplete chunk.
-		for range 30 {
-			putTest(t, loser, []byte("undo"), bytes.Repeat([]byte("x"), 2*PageSize))
+		payload := make([]byte, 2*PageSize)
+		_, e = rand.Read(payload)
+		must(t, e)
+		for range 60 {
+			putTest(t, loser, []byte("undo"), payload)
 		}
 	}
 	db.vacuumHook = func(at string) {
@@ -320,7 +333,7 @@ func TestVacuumCrashHelper(t *testing.T) {
 	_, e = db.Vacuum()
 	must(t, e)
 	if phase == "reused" {
-		winner := beginTest(t, db, ReadCommitted, false)
+		winner := beginTest(t, db, false)
 		putTest(t, winner, []byte("safe"), []byte("5"))
 		must(t, winner.Commit())
 		putTest(t, loser, []byte("newer"), []byte("loser"))
@@ -345,7 +358,7 @@ func verifyVacuumRecovery(t *testing.T, dir, expected string) {
 	t.Helper()
 	for range 2 {
 		db := openTest(t, testConfig(dir))
-		reader := beginTest(t, db, ReadCommitted, true)
+		reader := beginTest(t, db, true)
 		getTest(t, reader, []byte("safe"), []byte(expected))
 		getTest(t, reader, []byte("undo"), []byte("3"))
 		for _, key := range []string{"deleted", "new", "newer"} {
@@ -393,7 +406,7 @@ func TestVacuumTornControlAndMissingPublishedCheckpoint(t *testing.T) {
 	t.Run("published-checkpoint", func(t *testing.T) {
 		c := testConfig(artifactDir(t))
 		db := openTest(t, c)
-		tx := beginTest(t, db, ReadCommitted, false)
+		tx := beginTest(t, db, false)
 		putTest(t, tx, []byte("key"), []byte("value"))
 		must(t, tx.Commit())
 		_, e := db.Vacuum()
@@ -451,10 +464,10 @@ func TestVacuumTornControlAndMissingPublishedCheckpoint(t *testing.T) {
 func TestFailedWALPublicationRejectsWaitingCommit(t *testing.T) {
 	c := testConfig(artifactDir(t))
 	db := openTest(t, c)
-	seed := beginTest(t, db, ReadCommitted, false)
+	seed := beginTest(t, db, false)
 	putTest(t, seed, []byte("key"), []byte("committed"))
 	must(t, seed.Commit())
-	writer := beginTest(t, db, ReadCommitted, false)
+	writer := beginTest(t, db, false)
 	putTest(t, writer, []byte("key"), []byte("pending"))
 	committed := make(chan error, 1)
 	db.vacuumHook = func(phase string) {
@@ -489,7 +502,7 @@ func TestFailedWALPublicationRejectsWaitingCommit(t *testing.T) {
 		t.Fatal("close hid the storage failure")
 	}
 	db = openTest(t, c)
-	read := beginTest(t, db, ReadCommitted, true)
+	read := beginTest(t, db, true)
 	getTest(t, read, []byte("key"), []byte("committed"))
 	must(t, read.Close())
 	must(t, db.Close())

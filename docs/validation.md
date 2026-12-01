@@ -1,27 +1,24 @@
-# Validation record
+# Validation record — v04
 
-Environment actually exercised: macOS / arm64, Apple M1 Pro, Go 1.25.0. The module language target remains Go 1.23. Commands used an isolated Go build cache, readonly module resolution, and disabled VCS stamping. No network dependency download was required.
+Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
 | Check | Result | Scope |
 | --- | --- | --- |
-| `go test -race -count=1 -timeout 120s ./...` | PASS | Actual Darwin F_NOCACHE + POSIX AIO; engine and direct-I/O tests |
-| `go test -race -run '^TestConcurrentWritersSplitAndScan$' -count=3 -timeout 60s` | PASS | Prior `edc8f6f` baseline: concurrent splits and flushing; v03 adds automatic vacuum to this test |
-| `go test -race -run 'TestFailedWAL\|TestVacuumTornControl' -count=1 -timeout 30s` | PASS | Publication failure, torn control, bank generation mismatch, mandatory checkpoint corruption |
-| `go test -race -run 'TestAutomaticVacuum\|TestConcurrentWritersSplitAndScan\|TestVacuumConcurrent' -count=1 -timeout 60s` | PASS | Final background scheduling: two writers/two scanners with vacuum; multi-level splits with automatic reclamation |
-| `go vet ./...` | PASS | Active implementation and example |
-| `go test -c`, Linux amd64, cgo disabled | PASS | Test executable compilation only |
-| `go test -c`, Linux arm64, cgo disabled | PASS | Test executable compilation only |
-| `go test -c`, Windows amd64, cgo disabled | PASS | Test executable compilation only |
-| `go test -run '^$' -bench '^BenchmarkBLink' -benchtime=100x` | PASS | Prior `edc8f6f` benchmark smoke runs; not a v03 performance measurement |
+| `go test -race -count=1 -timeout 180s ./...` | PASS | Native Darwin F_NOCACHE/POSIX AIO, all engine/direct-I/O tests |
+| `go test -race -run 'TestVacuumColdPagePublication\|TestVacuumConcurrentSnapshotsAndWriters' -count=6 -timeout 120s` | PASS | Deterministic cold-page regression plus six concurrent writer/reader/vacuum rounds |
+| Snapshot/progress/compressed-redo focused tests | PASS | Own writes, stale snapshot conflicts, readers bypass writer latches, independent leaves, writes during WAL copy |
+| `go vet ./...` | PASS | Implementation, tests and typed example |
+| `go test -c`, Linux amd64 / arm64, cgo disabled | PASS | Compilation only |
+| `go test -c`, Windows amd64, cgo disabled | PASS | Compilation only |
 
-The v03 reclamation tests additionally cover committed-head freezing, tombstone removal, overflow/history page reuse across five checkpoint/restart cycles, idle readers, active-writer rollback, concurrent statement snapshots with vacuum and a small buffer pool, time/size automatic triggers, control publication failure, and seven process-crash phases (after freezing, data force, checkpoint force, partial bank copy, new-bank force, control publication, and subsequent page reuse). Control tests reject a generation mismatch and loss of the mandatory published checkpoint, and recover through a torn control slot. A no-active-writer vacuum is checked to retain one WAL checkpoint and truncate the inactive bank to zero bytes.
+The transaction contract changed from SQL isolation selectors to one Begin-snapshot model. Tests explicitly allow concurrent updates on different keys after cross-reading old values, preserve Begin range results across later inserts, expose own uncommitted inserts/updates/deletes, and reject writes to keys changed after Begin. Older read transactions retain their values across multiple commits and vacuum without preventing vacuum from completing.
 
-The native tests cover read-committed visibility, own writes, serializable point and predicate locking, write-skew prevention, lock-wait cancellation, rollback after STEAL, normal reopen, overflow values, concurrent writers, multi-level and variable-key splits, group commit, exclusive opens, background flush/checkpoint races, statement snapshot consistency, torn WAL tails, interior WAL corruption, partial initialization, panic rollback, process crashes, interrupted CLR undo, and interrupted B-link parent propagation.
+Progress tests deliberately hold a leaf writer latch and the checkpoint writer barrier while a reader completes Get. Another test holds one leaf latch while a writer updates a different leaf. A WAL-copy hook pauses bulk copying while a new writer begins, updates and commits; restart confirms its update survived the final catch-up/publication.
 
-A stress run exposed a wait cycle between a pool-wide flush pin set and a splitter holding a leaf latch while allocating a sibling. The flusher now skips busy latches both when taking images and when marking them clean; skipped/newer images remain dirty. The simultaneous split/flush test remains enabled as a regression check.
+A concurrency run exposed a cold-page publication window: freezing an existing version used the fresh-page cache path after eviction, briefly exposing an uninitialized decoded view. `TestVacuumColdPagePublication` first reproduced the error deterministically (under one second), then passed after freezing was changed to load/pin the existing view before atomically replacing it. The original concurrent workload passed six repeated race-enabled runs afterward. Diagnostic error context remains useful in ordinary failures; no temporary debug logging remains.
 
-Linux and Windows native runtime results have **not** been obtained on this machine. The checked-in CI matrix is intended to run them; it was not triggered or observed in this task. There is no claim of physical power-cut validation, media fault tolerance beyond the documented CRC/WAL behavior, or a measured NVMe throughput target.
+Crash/recovery tests cover rollback after STEAL, partial CLR undo, interrupted B-link parent propagation, page reuse, checksummed control-slot publication, missing mandatory checkpoints, bank-generation mismatches and seven vacuum phases. The partial-copy case uses incompressible payloads exceeding one 1 MiB copy chunk. Readonly transactions do not survive a process crash; restart sweeps unreachable orphan pages before reopening the database.
 
-The isolated implementation worktree is `/private/tmp/sokv-blink-aries-mvcc` on `codex/blink-aries-mvcc`. The original main worktree and its existing uncommitted files were not changed.
+The compression test checks exact full-image round trips for sparse and random data, 4 KiB WAL alignment and an 8 KiB sparse page represented by one 4 KiB log frame. This verifies encoded size/correctness, not NVMe throughput. No v04 device-throughput or tail-latency claim is made. Earlier benchmark smoke runs belonged to the pre-v04 implementation.
 
-Tests deliberately retain their new temporary database directories and print those paths. They do not delete repository files or existing test databases.
+Linux/Windows native tests are defined in CI but were not run or observed from this machine. No physical power-cut or device-cache-fault validation was performed. The implementation worktree is `/private/tmp/sokv-blink-aries-mvcc`, branch `codex/blink-aries-mvcc`; main and its existing uncommitted files were not modified. Test artifacts are retained; no repository files or old test databases are deleted.

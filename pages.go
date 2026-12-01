@@ -9,7 +9,7 @@ import (
 	"slices"
 )
 
-const PageSize = 16 * 1024
+const PageSize = 8 * 1024
 const MaxKeySize = 1024
 const MaxValueSize = 64 * 1024 * 1024
 const pageHeaderSize = 64
@@ -21,7 +21,7 @@ const (
 	pageOverflow
 )
 
-var pageMagic = []byte("SOKVPG03")
+var pageMagic = []byte("SOKVPG04")
 var checksumTable = crc32.MakeTable(crc32.Castagnoli)
 var ErrCorrupt = errors.New("sokv: corrupt storage")
 var errMissingPage = errors.New("sokv: missing page")

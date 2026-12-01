@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-func BenchmarkBLinkReadCommitted(b *testing.B) {
+func BenchmarkBLinkSnapshotRead(b *testing.B) {
 	db := openTest(b, testConfig(artifactDir(b)))
 	b.Cleanup(func() {
 		if e := db.Close(); e != nil {
 			b.Error(e)
 		}
 	})
-	seed := beginTest(b, db, ReadCommitted, false)
+	seed := beginTest(b, db, false)
 	for i := uint64(0); i < 512; i++ {
 		putTest(b, seed, binary.BigEndian.AppendUint64(nil, i), []byte("value"))
 	}
@@ -22,7 +22,7 @@ func BenchmarkBLinkReadCommitted(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
-		tx, e := db.Begin(context.Background(), ReadCommitted, true)
+		tx, e := db.Begin(context.Background(), true)
 		if e != nil {
 			b.Error(e)
 			return
@@ -52,7 +52,7 @@ func BenchmarkBLinkGroupCommit(b *testing.B) {
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			tx, e := db.Begin(context.Background(), ReadCommitted, false)
+			tx, e := db.Begin(context.Background(), false)
 			if e != nil {
 				b.Error(e)
 				return

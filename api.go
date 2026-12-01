@@ -61,7 +61,6 @@ func (b *BTreeDisk[K, V]) Vacuum() (VacuumStats, error) {
 
 type TxOption struct {
 	IsWriteTx bool
-	Isolation Isolation
 	Context   context.Context
 }
 type Tx[K, V any] struct {
@@ -78,7 +77,7 @@ func (b *BTreeDisk[K, V]) CreateTx(opt *TxOption) (*Tx[K, V], error) {
 	if e != nil {
 		return nil, e
 	}
-	tx, e := db.Begin(opt.Context, opt.Isolation, !opt.IsWriteTx)
+	tx, e := db.Begin(opt.Context, !opt.IsWriteTx)
 	if e != nil {
 		return nil, e
 	}

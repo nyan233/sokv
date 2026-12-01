@@ -13,8 +13,8 @@ import (
 
 const walBankHeaderSize = directio.Alignment
 
-var controlMagic = []byte("SOKVCT03")
-var bankMagic = []byte("SOKVBK03")
+var controlMagic = []byte("SOKVCT04")
+var bankMagic = []byte("SOKVBK04")
 var ErrFormat = errors.New("sokv: unsupported database format; create a new database")
 
 type walAnchor struct {

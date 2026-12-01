@@ -3,6 +3,7 @@ package sokv
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -37,9 +38,9 @@ func openTest(t testing.TB, c Config) *DB {
 	}
 	return db
 }
-func beginTest(t testing.TB, db *DB, iso Isolation, ro bool) *Transaction {
+func beginTest(t testing.TB, db *DB, ro bool) *Transaction {
 	t.Helper()
-	tx, e := db.Begin(context.Background(), iso, ro)
+	tx, e := db.Begin(context.Background(), ro)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -68,25 +69,25 @@ func getTest(t testing.TB, tx *Transaction, k, v []byte) {
 func TestMVCCRollbackReopenAndOverflow(t *testing.T) {
 	c := testConfig(artifactDir(t))
 	db := openTest(t, c)
-	seed := beginTest(t, db, ReadCommitted, false)
+	seed := beginTest(t, db, false)
 	putTest(t, seed, []byte("a"), []byte("old"))
 	must(t, seed.Commit())
-	reader := beginTest(t, db, ReadCommitted, true)
-	writer := beginTest(t, db, ReadCommitted, false)
+	reader := beginTest(t, db, true)
+	writer := beginTest(t, db, false)
 	putTest(t, writer, []byte("a"), []byte("new"))
 	getTest(t, reader, []byte("a"), []byte("old"))
 	getTest(t, writer, []byte("a"), []byte("new"))
 	must(t, writer.Commit())
-	getTest(t, reader, []byte("a"), []byte("new"))
+	getTest(t, reader, []byte("a"), []byte("old"))
 	must(t, reader.Close())
-	rollback := beginTest(t, db, ReadCommitted, false)
+	rollback := beginTest(t, db, false)
 	putTest(t, rollback, []byte("a"), []byte("bad1"))
 	putTest(t, rollback, []byte("a"), []byte("bad2"))
 	putTest(t, rollback, []byte("absent"), []byte("bad"))
 	must(t, db.pool.flush()) // STEAL: even uncommitted pages may reach storage
 	must(t, rollback.Rollback())
 	payload := bytes.Repeat([]byte("overflow-data!"), 6000)
-	tx := beginTest(t, db, ReadCommitted, false)
+	tx := beginTest(t, db, false)
 	getTest(t, tx, []byte("a"), []byte("new"))
 	putTest(t, tx, []byte("large"), payload)
 	_, ok, e := tx.Get([]byte("absent"))
@@ -103,7 +104,7 @@ func TestMVCCRollbackReopenAndOverflow(t *testing.T) {
 	must(t, db.Checkpoint())
 	must(t, db.Close())
 	db = openTest(t, c)
-	tx = beginTest(t, db, ReadCommitted, false)
+	tx = beginTest(t, db, false)
 	getTest(t, tx, []byte("large"), payload)
 	getTest(t, tx, []byte("a"), []byte("new"))
 	old, ok, e := tx.Delete([]byte("a"))
@@ -114,7 +115,7 @@ func TestMVCCRollbackReopenAndOverflow(t *testing.T) {
 	must(t, tx.Commit())
 	must(t, db.Close())
 	db = openTest(t, c)
-	tx = beginTest(t, db, ReadCommitted, true)
+	tx = beginTest(t, db, true)
 	_, ok, e = tx.Get([]byte("a"))
 	must(t, e)
 	if ok {
@@ -139,7 +140,7 @@ func TestConcurrentWritersSplitAndScan(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			tx, e := db.Begin(context.Background(), ReadCommitted, false)
+			tx, e := db.Begin(context.Background(), false)
 			if e != nil {
 				errs <- e
 				return
@@ -167,7 +168,7 @@ func TestConcurrentWritersSplitAndScan(t *testing.T) {
 	if root.level < 2 {
 		t.Fatalf("expected internal-node splits, root level=%d", root.level)
 	}
-	tx := beginTest(t, db, Serializable, true)
+	tx := beginTest(t, db, true)
 	rows, e := tx.Scan(nil, nil)
 	must(t, e)
 	if len(rows) != workers*count {
@@ -185,7 +186,7 @@ func TestConcurrentWritersSplitAndScan(t *testing.T) {
 	}
 	must(t, db.Close())
 	db = openTest(t, c)
-	tx = beginTest(t, db, ReadCommitted, true)
+	tx = beginTest(t, db, true)
 	rows, e = tx.Scan(nil, nil)
 	must(t, e)
 	if len(rows) != workers*count {
@@ -195,39 +196,34 @@ func TestConcurrentWritersSplitAndScan(t *testing.T) {
 	must(t, db.Close())
 }
 
-func TestSerializablePointRangeAndDeadlockPrevention(t *testing.T) {
+func TestSnapshotConcurrentWritersAndRanges(t *testing.T) {
 	db := openTest(t, testConfig(artifactDir(t)))
-	seed := beginTest(t, db, ReadCommitted, false)
+	seed := beginTest(t, db, false)
 	putTest(t, seed, []byte("a"), []byte("1"))
 	putTest(t, seed, []byte("b"), []byte("1"))
 	must(t, seed.Commit())
-	a := beginTest(t, db, Serializable, false)
-	b := beginTest(t, db, Serializable, false)
-	getTest(t, a, []byte("a"), []byte("1"))
-	getTest(t, b, []byte("b"), []byte("1"))
-	done := make(chan error, 1)
-	go func() { _, e := a.Put([]byte("b"), []byte("0")); done <- e }()
-	_, e := b.Put([]byte("a"), []byte("0"))
-	if !errors.Is(e, ErrConflict) {
-		t.Fatalf("wanted wait-die conflict: %v", e)
-	}
-	must(t, b.Rollback())
-	select {
-	case e = <-done:
-		must(t, e)
-	case <-time.After(5 * time.Second):
-		t.Fatal("older writer did not wake")
-	}
+	a := beginTest(t, db, false)
+	b := beginTest(t, db, false)
+	getTest(t, a, []byte("b"), []byte("1"))
+	getTest(t, b, []byte("a"), []byte("1"))
+	putTest(t, a, []byte("a"), []byte("2"))
+	putTest(t, b, []byte("b"), []byte("2"))
+	getTest(t, a, []byte("a"), []byte("2"))
+	getTest(t, b, []byte("b"), []byte("2"))
 	must(t, a.Commit())
-	scanner := beginTest(t, db, Serializable, true)
-	_, e = scanner.Scan([]byte("a"), []byte("z"))
+	getTest(t, b, []byte("a"), []byte("1"))
+	must(t, b.Commit())
+	scanner := beginTest(t, db, true)
+	before, e := scanner.Scan(nil, nil)
 	must(t, e)
-	writer := beginTest(t, db, ReadCommitted, false)
-	_, e = writer.Put([]byte("phantom"), []byte("x"))
-	if !errors.Is(e, ErrConflict) {
-		t.Fatalf("phantom allowed: %v", e)
+	writer := beginTest(t, db, false)
+	putTest(t, writer, []byte("phantom"), []byte("x"))
+	must(t, writer.Commit())
+	after, e := scanner.Scan(nil, nil)
+	must(t, e)
+	if len(after) != len(before) {
+		t.Fatal("new commit leaked into Begin snapshot")
 	}
-	must(t, writer.Rollback())
 	must(t, scanner.Close())
 	must(t, db.Close())
 }
@@ -238,7 +234,7 @@ func TestGroupCommit(t *testing.T) {
 	db := openTest(t, c)
 	txs := make([]*Transaction, 8)
 	for i := range txs {
-		txs[i] = beginTest(t, db, ReadCommitted, false)
+		txs[i] = beginTest(t, db, false)
 		putTest(t, txs[i], []byte(fmt.Sprint(i)), []byte("v"))
 	}
 	before := db.Stats().LogSyncs
@@ -268,11 +264,11 @@ func TestCrashHelper(t *testing.T) {
 		return
 	}
 	db := openTest(t, testConfig(dir))
-	tx := beginTest(t, db, ReadCommitted, false)
+	tx := beginTest(t, db, false)
 	putTest(t, tx, []byte("a"), []byte("good"))
 	putTest(t, tx, []byte("b"), []byte("good"))
 	must(t, tx.Commit())
-	loser := beginTest(t, db, ReadCommitted, false)
+	loser := beginTest(t, db, false)
 	putTest(t, loser, []byte("a"), []byte("bad"))
 	putTest(t, loser, []byte("b"), []byte("bad"))
 	putTest(t, loser, []byte("new"), []byte("bad"))
@@ -300,7 +296,7 @@ func TestARIESCrashAndRepeatedUndo(t *testing.T) {
 				t.Fatalf("crash helper: %v\n%s", e, out)
 			}
 			db := openTest(t, testConfig(dir))
-			tx := beginTest(t, db, ReadCommitted, true)
+			tx := beginTest(t, db, true)
 			getTest(t, tx, []byte("a"), []byte("good"))
 			getTest(t, tx, []byte("b"), []byte("good"))
 			_, ok, e := tx.Get([]byte("new"))
@@ -327,12 +323,12 @@ func TestARIESCrashAndRepeatedUndo(t *testing.T) {
 
 func TestRecoverInterruptedBLinkSplit(t *testing.T) {
 	db := openTest(t, testConfig(artifactDir(t)))
-	seed := beginTest(t, db, ReadCommitted, false)
+	seed := beginTest(t, db, false)
 	for i := range 28 {
 		putTest(t, seed, longKey(i), []byte("committed"))
 	}
 	must(t, seed.Commit())
-	loser := beginTest(t, db, ReadCommitted, false)
+	loser := beginTest(t, db, false)
 	for i := 28; i < 65; i++ {
 		putTest(t, loser, longKey(i), []byte("loser"))
 	}
@@ -342,7 +338,7 @@ func TestRecoverInterruptedBLinkSplit(t *testing.T) {
 		if r.Kind == logSystem && len(r.Data) == PageSize {
 			p, e := decodePage(r.Data, r.Page)
 			must(t, e)
-			if p.kind == pageLeaf && p.right != 0 {
+			if p.kind == pageLeaf && p.right != 0 && r.LSN > seed.last {
 				cuts = append(cuts, i+1)
 			}
 		}
@@ -371,7 +367,7 @@ func TestRecoverInterruptedBLinkSplit(t *testing.T) {
 			must(t, f.Sync())
 			must(t, files.close())
 			recovered := openTest(t, c)
-			tx := beginTest(t, recovered, ReadCommitted, false)
+			tx := beginTest(t, recovered, false)
 			for i := range 28 {
 				getTest(t, tx, longKey(i), []byte("committed"))
 			}
@@ -427,7 +423,7 @@ func TestBackgroundFlushCheckpointAndStatementSnapshots(t *testing.T) {
 	c.FlushInterval = time.Millisecond
 	c.BufferPoolPages = 32
 	db := openTest(t, c)
-	seed := beginTest(t, db, ReadCommitted, false)
+	seed := beginTest(t, db, false)
 	for i := range 10 {
 		putTest(t, seed, []byte(fmt.Sprintf("key%02d", i)), []byte("0"))
 	}
@@ -440,7 +436,7 @@ func TestBackgroundFlushCheckpointAndStatementSnapshots(t *testing.T) {
 		defer wg.Done()
 		defer close(done)
 		for version := 1; version <= 30; version++ {
-			tx, e := db.Begin(context.Background(), ReadCommitted, false)
+			tx, e := db.Begin(context.Background(), false)
 			if e != nil {
 				errs <- e
 				return
@@ -467,7 +463,7 @@ func TestBackgroundFlushCheckpointAndStatementSnapshots(t *testing.T) {
 				return
 			default:
 			}
-			tx, e := db.Begin(context.Background(), ReadCommitted, true)
+			tx, e := db.Begin(context.Background(), true)
 			if e != nil {
 				errs <- e
 				return
@@ -513,7 +509,7 @@ func TestBackgroundFlushCheckpointAndStatementSnapshots(t *testing.T) {
 	}
 	must(t, db.Close())
 	db = openTest(t, c)
-	tx := beginTest(t, db, ReadCommitted, true)
+	tx := beginTest(t, db, true)
 	rows, e := tx.Scan(nil, nil)
 	must(t, e)
 	if len(rows) != 10 {
@@ -531,9 +527,9 @@ func TestBackgroundFlushCheckpointAndStatementSnapshots(t *testing.T) {
 func TestLockWaitCancellation(t *testing.T) {
 	db := openTest(t, testConfig(artifactDir(t)))
 	ctx, cancel := context.WithCancel(context.Background())
-	old, e := db.Begin(ctx, Serializable, false)
+	old, e := db.Begin(ctx, false)
 	must(t, e)
-	young := beginTest(t, db, ReadCommitted, false)
+	young := beginTest(t, db, false)
 	putTest(t, young, []byte("x"), []byte("v"))
 	done := make(chan error, 1)
 	go func() { _, _, e := old.Get([]byte("x")); done <- e }()
@@ -556,7 +552,7 @@ func TestTornTailAndInteriorCorruption(t *testing.T) {
 		t.Run(fmt.Sprint(interior), func(t *testing.T) {
 			c := testConfig(artifactDir(t))
 			db := openTest(t, c)
-			tx := beginTest(t, db, ReadCommitted, false)
+			tx := beginTest(t, db, false)
 			putTest(t, tx, []byte("safe"), []byte("value"))
 			must(t, tx.Commit())
 			must(t, db.Close())
@@ -572,7 +568,10 @@ func TestTornTailAndInteriorCorruption(t *testing.T) {
 			} else {
 				size, e := f.Size()
 				must(t, e)
-				b := encodeLog(logRecord{Kind: logSystem, LSN: 999, Data: make([]byte, PageSize)})
+				data := make([]byte, PageSize)
+				_, e = rand.Read(data)
+				must(t, e)
+				b := encodeLog(logRecord{Kind: logSystem, LSN: 999, Data: data})
 				_, e = f.WriteAt(b[:4096], size).Wait()
 				must(t, e)
 			}
@@ -589,7 +588,7 @@ func TestTornTailAndInteriorCorruption(t *testing.T) {
 				return
 			}
 			must(t, e)
-			tx = beginTest(t, reopened, ReadCommitted, true)
+			tx = beginTest(t, reopened, true)
 			getTest(t, tx, []byte("safe"), []byte("value"))
 			must(t, tx.Close())
 			must(t, reopened.Close())
@@ -599,7 +598,7 @@ func TestTornTailAndInteriorCorruption(t *testing.T) {
 
 func TestVariableKeySizesAndRollbackAfterSplit(t *testing.T) {
 	db := openTest(t, testConfig(artifactDir(t)))
-	tx := beginTest(t, db, ReadCommitted, false)
+	tx := beginTest(t, db, false)
 	for i := range 100 {
 		key := []byte(fmt.Sprintf("%04d", i))
 		if i%2 == 0 {
@@ -608,15 +607,15 @@ func TestVariableKeySizesAndRollbackAfterSplit(t *testing.T) {
 		putTest(t, tx, key, []byte("ok"))
 	}
 	must(t, tx.Commit())
-	loser := beginTest(t, db, ReadCommitted, false)
+	loser := beginTest(t, db, false)
 	putTest(t, loser, []byte("0000"), []byte("bad"))
-	other := beginTest(t, db, ReadCommitted, false)
+	other := beginTest(t, db, false)
 	for i := range 100 {
 		putTest(t, other, []byte(fmt.Sprintf("0000-%04d-%0900d", i, i)), []byte("split"))
 	}
 	must(t, other.Commit())
 	must(t, loser.Rollback())
-	read := beginTest(t, db, ReadCommitted, true)
+	read := beginTest(t, db, true)
 	_, ok, e := read.Get([]byte("0000"))
 	must(t, e)
 	if ok {
@@ -644,12 +643,12 @@ func TestRecoverInterruptedInitialization(t *testing.T) {
 	must(t, f.Sync())
 	must(t, files.close())
 	db := openTest(t, c)
-	tx := beginTest(t, db, ReadCommitted, false)
+	tx := beginTest(t, db, false)
 	putTest(t, tx, []byte("initialized"), []byte("ok"))
 	must(t, tx.Commit())
 	must(t, db.Close())
 	db = openTest(t, c)
-	read := beginTest(t, db, ReadCommitted, true)
+	read := beginTest(t, db, true)
 	getTest(t, read, []byte("initialized"), []byte("ok"))
 	must(t, read.Close())
 	must(t, db.Close())

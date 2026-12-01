@@ -76,28 +76,29 @@ func (t *blinkTree) atLevel(key []byte, level uint16) (*frame, *diskPage, error)
 		if e != nil {
 			return nil, nil, e
 		}
-		f.mu.Lock()
-		p := f.decoded
+		p := f.decoded.Load()
 		if p == nil {
-			f.mu.Unlock()
 			t.pool.unpin(f)
 			return nil, nil, ErrCorrupt
 		}
+		// Traverse immutable parent views without taking their writer latches.
+		if p.level == level {
+			f.mu.Lock()
+			p = f.decoded.Load()
+			if p.high == nil || t.compare(key, p.high) < 0 {
+				return f, clonePage(p), nil
+			}
+			f.mu.Unlock()
+		}
+		t.pool.unpin(f)
 		if p.high != nil && t.compare(key, p.high) >= 0 {
 			id = p.right
-			f.mu.Unlock()
-			t.pool.unpin(f)
 			if id == 0 {
 				return nil, nil, ErrCorrupt
 			}
 			continue
 		}
-		if p.level == level {
-			return f, clonePage(p), nil
-		}
 		if p.kind != pageBranch || p.level < level {
-			f.mu.Unlock()
-			t.pool.unpin(f)
 			return nil, nil, ErrCorrupt
 		}
 		idx, found := t.search(p, key)
@@ -105,56 +106,49 @@ func (t *blinkTree) atLevel(key []byte, level uint16) (*frame, *diskPage, error)
 			idx++
 		}
 		id = p.refs[idx]
-		f.mu.Unlock()
-		t.pool.unpin(f)
 	}
 }
 func (t *blinkTree) release(f *frame) { f.mu.Unlock(); t.pool.unpin(f) }
-func (t *blinkTree) head(key []byte) (uint64, error) {
+
+// seek reads atomically published, immutable page views. A writer can hold a
+// page latch while a reader continues using the previous complete view.
+func (t *blinkTree) seek(key []byte) (*diskPage, error) {
 	id := t.root.Load()
 	for {
-		f, e := t.pool.pin(id, false)
-		if e != nil {
-			return 0, e
-		}
-		f.mu.RLock()
-		p := f.decoded
-		if p == nil {
-			f.mu.RUnlock()
-			t.pool.unpin(f)
-			return 0, ErrCorrupt
+		p, err := t.loadPage(id)
+		if err != nil {
+			return nil, err
 		}
 		if p.high != nil && t.compare(key, p.high) >= 0 {
 			id = p.right
-			f.mu.RUnlock()
-			t.pool.unpin(f)
 			if id == 0 {
-				return 0, ErrCorrupt
+				return nil, ErrCorrupt
 			}
 			continue
 		}
-		i, found := t.search(p, key)
 		if p.kind == pageLeaf {
-			var h uint64
-			if found {
-				h = p.refs[i]
-			}
-			f.mu.RUnlock()
-			t.pool.unpin(f)
-			return h, nil
+			return p, nil
 		}
 		if p.kind != pageBranch {
-			f.mu.RUnlock()
-			t.pool.unpin(f)
-			return 0, ErrCorrupt
+			return nil, ErrCorrupt
 		}
+		i, found := t.search(p, key)
 		if found {
 			i++
 		}
 		id = p.refs[i]
-		f.mu.RUnlock()
-		t.pool.unpin(f)
 	}
+}
+func (t *blinkTree) head(key []byte) (uint64, error) {
+	p, err := t.seek(key)
+	if err != nil {
+		return 0, err
+	}
+	i, found := t.search(p, key)
+	if !found {
+		return 0, nil
+	}
+	return p.refs[i], nil
 }
 func (t *blinkTree) change(key []byte, head uint64, r logRecord) (uint64, uint64, error) {
 	for {
@@ -301,10 +295,9 @@ type keyHead struct {
 }
 
 func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) {
-	// Tree pages are not merged; version recycling waits for the statement barrier.
-	f, p, e := t.atLevel(start, 0)
-	if e != nil {
-		return nil, e
+	p, err := t.seek(start)
+	if err != nil {
+		return nil, err
 	}
 	var out []keyHead
 	var previous []byte
@@ -314,26 +307,17 @@ func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) {
 				continue
 			}
 			if end != nil && t.compare(key, end) >= 0 {
-				t.release(f)
 				return out, nil
 			}
 			out = append(out, keyHead{bytes.Clone(key), p.refs[i]})
-			previous = bytes.Clone(key)
+			previous = key
 		}
-		next := p.right
-		t.release(f)
-		if next == 0 {
+		if p.right == 0 {
 			return out, nil
 		}
-		f, e = t.pool.pin(next, false)
-		if e != nil {
-			return nil, e
-		}
-		f.mu.Lock()
-		p = f.decoded
-		if p == nil {
-			t.release(f)
-			return nil, ErrCorrupt
+		p, err = t.loadPage(p.right)
+		if err != nil {
+			return nil, err
 		}
 	}
 }
@@ -380,12 +364,11 @@ func (t *blinkTree) loadPage(id uint64) (*diskPage, error) {
 		return nil, e
 	}
 	defer t.pool.unpin(f)
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	if f.decoded == nil {
+	p := f.decoded.Load()
+	if p == nil {
 		return nil, ErrCorrupt
 	}
-	return f.decoded, nil
+	return p, nil
 }
 
 // Recovery finishes parent propagation interrupted between a sibling-link WAL

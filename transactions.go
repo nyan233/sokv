@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -19,7 +20,7 @@ type Transaction struct {
 	db               *DB
 	id, last         uint64
 	ctx              context.Context
-	isolation        Isolation
+	snapshot, epoch  uint64
 	readOnly, closed bool
 	doomed           error
 }
@@ -38,11 +39,8 @@ func (tx *Transaction) check() error {
 	defer tx.db.stateMu.Unlock()
 	return tx.db.fatal
 }
-func (tx *Transaction) lock(key []byte, write, scan bool) error {
-	if tx.isolation == ReadCommitted && !write {
-		return nil
-	}
-	e := tx.db.locks.acquire(tx.ctx, tx.id, string(key), write, scan)
+func (tx *Transaction) lock(key []byte) error {
+	e := tx.db.locks.acquire(tx.ctx, tx.id, string(key))
 	if e != nil {
 		tx.doomed = e
 	}
@@ -64,16 +62,10 @@ func (tx *Transaction) Get(key []byte) ([]byte, bool, error) {
 	if e := validKey(key); e != nil {
 		return nil, false, e
 	}
-	// Lock waits must not hold the checkpoint barrier (the owner may need it).
-	if e := tx.lock(key, false, false); e != nil {
-		return nil, false, e
-	}
-	tx.db.checkpointMu.RLock()
-	defer tx.db.checkpointMu.RUnlock()
+	snapshot := tx.snapshot
 	if e := tx.check(); e != nil {
 		return nil, false, e
 	}
-	snapshot := tx.db.readClock()
 	head, e := tx.db.tree.head(key)
 	if e != nil {
 		return nil, false, e
@@ -84,7 +76,7 @@ func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 	seen := make(map[uint64]bool)
 	for head != 0 {
 		if seen[head] {
-			return nil, false, ErrCorrupt
+			return nil, false, fmt.Errorf("%w: version chain cycle at %d", ErrCorrupt, head)
 		}
 		seen[head] = true
 		p, e := tx.db.tree.loadPage(head)
@@ -92,7 +84,7 @@ func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 			return nil, false, e
 		}
 		if p.kind != pageVersion || len(p.payload) < 32 {
-			return nil, false, ErrCorrupt
+			return nil, false, fmt.Errorf("%w: version page %d kind %d payload %d", ErrCorrupt, head, p.kind, len(p.payload))
 		}
 		creator := binary.LittleEndian.Uint64(p.payload)
 		previous := binary.LittleEndian.Uint64(p.payload[8:])
@@ -103,7 +95,7 @@ func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 			}
 			total := binary.LittleEndian.Uint64(p.payload[16:])
 			if total > MaxValueSize {
-				return nil, false, ErrCorrupt
+				return nil, false, fmt.Errorf("%w: version %d value length %d", ErrCorrupt, head, total)
 			}
 			result := bytes.Clone(p.payload[32:])
 			next := p.right
@@ -126,7 +118,7 @@ func (tx *Transaction) visible(head, snapshot uint64) ([]byte, bool, error) {
 				next = part.right
 			}
 			if uint64(len(result)) != total {
-				return nil, false, ErrCorrupt
+				return nil, false, fmt.Errorf("%w: version %d decoded %d expected %d", ErrCorrupt, head, len(result), total)
 			}
 			return result, true, nil
 		}
@@ -154,7 +146,7 @@ func (tx *Transaction) write(key, value []byte, deleted bool) ([]byte, bool, err
 	if len(value) > MaxValueSize {
 		return nil, false, errors.New("sokv: value exceeds 64 MiB")
 	}
-	if e := tx.lock(key, true, false); e != nil {
+	if e := tx.lock(key); e != nil {
 		return nil, false, e
 	}
 	tx.db.checkpointMu.RLock()
@@ -166,7 +158,21 @@ func (tx *Transaction) write(key, value []byte, deleted bool) ([]byte, bool, err
 	if e != nil {
 		return nil, false, tx.fail(e)
 	}
-	old, found, e := tx.visible(head, tx.db.readClock())
+	if head != 0 {
+		p, err := tx.db.tree.loadPage(head)
+		if err != nil {
+			return nil, false, tx.fail(err)
+		}
+		if p.kind != pageVersion || len(p.payload) < 32 {
+			return nil, false, tx.fail(ErrCorrupt)
+		}
+		creator := binary.LittleEndian.Uint64(p.payload)
+		state := tx.db.status(creator)
+		if creator != tx.id && p.payload[25] != 1 && state.State == "committed" && state.Commit > tx.snapshot {
+			return nil, false, tx.fail(ErrConflict)
+		}
+	}
+	old, found, e := tx.visible(head, tx.snapshot)
 	if e != nil {
 		return nil, false, tx.fail(e)
 	}
@@ -195,8 +201,7 @@ func (tx *Transaction) fail(err error) error {
 
 type KeyValue struct{ Key, Value []byte }
 
-// Scan returns a statement snapshot in [start,end). nil end means unbounded.
-// Serializable scans hold a conservative whole-index predicate lock until end.
+// Scan returns the Begin snapshot plus own writes in [start,end). nil end is unbounded.
 func (tx *Transaction) Scan(start, end []byte) ([]KeyValue, error) {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -206,15 +211,10 @@ func (tx *Transaction) Scan(start, end []byte) ([]KeyValue, error) {
 	if len(start) > MaxKeySize || len(end) > MaxKeySize {
 		return nil, ErrInvalidKey
 	}
-	if e := tx.lock(nil, false, true); e != nil {
-		return nil, e
-	}
-	tx.db.checkpointMu.RLock()
-	defer tx.db.checkpointMu.RUnlock()
+	snapshot := tx.snapshot
 	if e := tx.check(); e != nil {
 		return nil, e
 	}
-	snapshot := tx.db.readClock()
 	heads, e := tx.db.tree.scan(start, end)
 	if e != nil {
 		return nil, e
@@ -239,6 +239,10 @@ func (tx *Transaction) Commit() error {
 	}
 	if e := tx.check(); e != nil {
 		return errors.Join(e, tx.rollback())
+	}
+	if tx.readOnly {
+		tx.finish("committed", 0)
+		return nil
 	}
 	tx.db.checkpointMu.RLock()
 	if e := tx.check(); e != nil {
@@ -274,9 +278,12 @@ func (tx *Transaction) finish(state string, stamp uint64) {
 	} else {
 		tx.db.states[tx.id] = txState{State: state, Last: tx.last, Commit: stamp}
 	}
+	delete(tx.db.readers, tx.epoch)
 	tx.db.stateMu.Unlock()
 	tx.closed = true
-	tx.db.locks.release(tx.id)
+	if !tx.readOnly {
+		tx.db.locks.release(tx.id)
+	}
 	tx.db.active.Done()
 }
 func (tx *Transaction) Rollback() error {
@@ -288,12 +295,12 @@ func (tx *Transaction) Rollback() error {
 	return tx.rollback()
 }
 func (tx *Transaction) rollback() error {
-	tx.db.checkpointMu.RLock()
-	defer tx.db.checkpointMu.RUnlock()
 	if tx.readOnly {
 		tx.finish("aborted", 0)
 		return nil
 	}
+	tx.db.checkpointMu.RLock()
+	defer tx.db.checkpointMu.RUnlock()
 	// A failed bank publication may already be durable. Only restart can choose
 	// the authoritative WAL; never append rollback/commit records to either bank.
 	tx.db.stateMu.Lock()
@@ -303,6 +310,7 @@ func (tx *Transaction) rollback() error {
 		tx.finish("aborted", 0)
 		return fatal
 	}
+	var retired []uint64
 	undo := tx.last
 	abort, e := tx.db.wal.add(logRecord{Kind: logAbort, Tx: tx.id, Prev: tx.last})
 	if e != nil {
@@ -322,6 +330,12 @@ func (tx *Transaction) rollback() error {
 			continue
 		}
 		if r.Kind == logUpdate {
+			pages, err := tx.db.versionPages(r.After, false)
+			if err != nil {
+				e = err
+				break
+			}
+			retired = append(retired, pages...)
 			clr, _, err := tx.db.tree.change(r.Key, r.Before, logRecord{Kind: logCLR, Tx: tx.id, Prev: tx.last, UndoNext: r.Prev})
 			if err != nil {
 				e = err
@@ -339,6 +353,9 @@ func (tx *Transaction) rollback() error {
 	}
 	if e != nil {
 		tx.db.poison(e)
+	}
+	if e == nil {
+		tx.db.retire(retired)
 	}
 	tx.finish("aborted", 0)
 	return e

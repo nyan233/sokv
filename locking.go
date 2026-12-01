@@ -6,83 +6,58 @@ import (
 	"sync"
 )
 
-var ErrConflict = errors.New("sokv: transaction conflict; roll back and retry")
+var ErrConflict = errors.New("sokv: snapshot write conflict; roll back and retry")
 
-type keyLock struct {
-	writer  uint64
-	readers map[uint64]bool
-}
-type lockManager struct {
+const vacuumOwner = ^uint64(0)
+const lockShards = 64
+
+type keyShard struct {
 	mu      sync.Mutex
-	keys    map[string]*keyLock
-	ranges  map[uint64]bool
+	owners  map[string]uint64
+	held    map[uint64]map[string]bool
 	changed chan struct{}
 }
+type lockManager struct{ shards [lockShards]keyShard }
 
 func newLockManager() *lockManager {
-	return &lockManager{keys: make(map[string]*keyLock), ranges: make(map[uint64]bool), changed: make(chan struct{})}
+	m := new(lockManager)
+	for i := range m.shards {
+		m.shards[i].owners = make(map[string]uint64)
+		m.shards[i].held = make(map[uint64]map[string]bool)
+		m.shards[i].changed = make(chan struct{})
+	}
+	return m
+}
+func (m *lockManager) shard(key string) *keyShard {
+	h := uint64(14695981039346656037)
+	for i := range len(key) {
+		h = (h ^ uint64(key[i])) * 1099511628211
+	}
+	return &m.shards[h%lockShards]
 }
 
-// Wait-die: an older transaction may wait, a younger one aborts. This prevents
-// deadlock including S->X upgrades and range/point lock cycles.
-func (m *lockManager) acquire(ctx context.Context, id uint64, key string, write, scan bool) error {
+// Writers hold exclusive key locks until commit/rollback. Readers take no record
+// locks. Wait-die breaks multi-key writer cycles; independent shards proceed.
+func (m *lockManager) acquire(ctx context.Context, id uint64, key string) error {
+	s := m.shard(key)
 	for {
-		m.mu.Lock()
-		conflicts := make(map[uint64]bool)
-		if scan {
-			for _, l := range m.keys {
-				if l.writer != 0 && l.writer != id {
-					conflicts[l.writer] = true
-				}
+		s.mu.Lock()
+		owner := s.owners[key]
+		if owner == 0 || owner == id {
+			s.owners[key] = id
+			if s.held[id] == nil {
+				s.held[id] = make(map[string]bool)
 			}
-		} else {
-			l := m.keys[key]
-			if l != nil {
-				if l.writer != 0 && l.writer != id {
-					conflicts[l.writer] = true
-				}
-				if write {
-					for owner := range l.readers {
-						if owner != id {
-							conflicts[owner] = true
-						}
-					}
-				}
-			}
-			if write {
-				for owner := range m.ranges {
-					if owner != id {
-						conflicts[owner] = true
-					}
-				}
-			}
-		}
-		if len(conflicts) == 0 {
-			if scan {
-				m.ranges[id] = true
-			} else {
-				l := m.keys[key]
-				if l == nil {
-					l = &keyLock{readers: make(map[uint64]bool)}
-					m.keys[key] = l
-				}
-				if write {
-					l.writer = id
-				} else {
-					l.readers[id] = true
-				}
-			}
-			m.mu.Unlock()
+			s.held[id][key] = true
+			s.mu.Unlock()
 			return nil
 		}
-		for owner := range conflicts {
-			if id > owner {
-				m.mu.Unlock()
-				return ErrConflict
-			}
+		if id > owner {
+			s.mu.Unlock()
+			return ErrConflict
 		}
-		ch := m.changed
-		m.mu.Unlock()
+		ch := s.changed
+		s.mu.Unlock()
 		select {
 		case <-ch:
 		case <-ctx.Done():
@@ -91,18 +66,35 @@ func (m *lockManager) acquire(ctx context.Context, id uint64, key string, write,
 	}
 }
 func (m *lockManager) release(id uint64) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.ranges, id)
-	for key, l := range m.keys {
-		if l.writer == id {
-			l.writer = 0
+	for i := range m.shards {
+		s := &m.shards[i]
+		s.mu.Lock()
+		if len(s.held[id]) != 0 {
+			for key := range s.held[id] {
+				delete(s.owners, key)
+			}
+			delete(s.held, id)
+			close(s.changed)
+			s.changed = make(chan struct{})
 		}
-		delete(l.readers, id)
-		if l.writer == 0 && len(l.readers) == 0 {
-			delete(m.keys, key)
-		}
+		s.mu.Unlock()
 	}
-	close(m.changed)
-	m.changed = make(chan struct{})
+}
+func (m *lockManager) tryVacuum(key string) bool {
+	s := m.shard(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.owners[key] != 0 {
+		return false
+	}
+	s.owners[key] = vacuumOwner
+	return true
+}
+func (m *lockManager) releaseVacuum(key string) {
+	s := m.shard(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.owners, key)
+	close(s.changed)
+	s.changed = make(chan struct{})
 }

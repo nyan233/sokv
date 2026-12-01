@@ -2,6 +2,7 @@ package sokv
 
 import (
 	"bytes"
+	"compress/flate"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -23,10 +24,11 @@ const (
 	logCLR
 	logEnd
 	logCheckpoint
+	logReclaim // durable reusable page IDs, published only after reader quiescence
 )
 const logHeaderSize = 96
 
-var walMagic = []byte("SOKVWAL3")
+var walMagic = []byte("SOKVWAL4")
 
 type logRecord struct {
 	Kind                                         uint8
@@ -35,21 +37,42 @@ type logRecord struct {
 }
 
 func encodeLog(r logRecord) []byte {
-	size := ((logHeaderSize + len(r.Key) + len(r.Data) + directio.Alignment - 1) / directio.Alignment) * directio.Alignment
+	data := r.Data
+	compressed := false
+	if len(data) >= 256 {
+		var dst bytes.Buffer
+		writer := logCompressors.Get().(*flate.Writer)
+		writer.Reset(&dst)
+		_, _ = writer.Write(data)
+		_ = writer.Close()
+		logCompressors.Put(writer)
+		if dst.Len() < len(data) {
+			data = dst.Bytes()
+			compressed = true
+		}
+	}
+	size := ((logHeaderSize + len(r.Key) + len(data) + directio.Alignment - 1) / directio.Alignment) * directio.Alignment
 	b := directio.Aligned(size)
 	copy(b, walMagic)
 	binary.LittleEndian.PutUint32(b[12:], uint32(size))
-	binary.LittleEndian.PutUint32(b[16:], uint32(len(r.Data)))
+	binary.LittleEndian.PutUint32(b[16:], uint32(len(data)))
 	binary.LittleEndian.PutUint32(b[20:], uint32(len(r.Key)))
 	b[24] = r.Kind
+	if compressed {
+		b[25] = 1
+		binary.LittleEndian.PutUint32(b[28:], uint32(len(r.Data)))
+	}
 	for i, v := range []uint64{r.Page, r.Tx, r.Prev, r.UndoNext, r.Before, r.After, r.LSN} {
 		binary.LittleEndian.PutUint64(b[32+i*8:], v)
 	}
-	copy(b[logHeaderSize:], r.Data)
-	copy(b[logHeaderSize+len(r.Data):], r.Key)
+	copy(b[logHeaderSize:], data)
+	copy(b[logHeaderSize+len(data):], r.Key)
 	binary.LittleEndian.PutUint32(b[8:], crc32.Checksum(b[12:], checksumTable))
 	return b
 }
+
+var logCompressors = sync.Pool{New: func() any { w, _ := flate.NewWriter(io.Discard, flate.BestSpeed); return w }}
+
 func decodeLog(b []byte) (logRecord, error) {
 	var r logRecord
 	if len(b) < logHeaderSize || !bytes.Equal(b[:8], walMagic) || binary.LittleEndian.Uint32(b[8:]) != crc32.Checksum(b[12:], checksumTable) {
@@ -60,7 +83,7 @@ func decodeLog(b []byte) (logRecord, error) {
 		return r, ErrCorrupt
 	}
 	r.Kind = b[24]
-	if r.Kind < logBegin || r.Kind > logCheckpoint {
+	if r.Kind < logBegin || r.Kind > logReclaim || b[25] > 1 {
 		return r, ErrCorrupt
 	}
 	v := []*uint64{&r.Page, &r.Tx, &r.Prev, &r.UndoNext, &r.Before, &r.After, &r.LSN}
@@ -68,6 +91,19 @@ func decodeLog(b []byte) (logRecord, error) {
 		*p = binary.LittleEndian.Uint64(b[32+i*8:])
 	}
 	r.Data = bytes.Clone(b[logHeaderSize : logHeaderSize+n])
+	if b[25] == 1 {
+		length := binary.LittleEndian.Uint32(b[28:])
+		if length > 128*1024*1024 {
+			return r, ErrCorrupt
+		}
+		reader := flate.NewReader(bytes.NewReader(r.Data))
+		data, err := io.ReadAll(io.LimitReader(reader, int64(length)+1))
+		_ = reader.Close()
+		if err != nil || len(data) != int(length) {
+			return r, ErrCorrupt
+		}
+		r.Data = data
+	}
 	r.Key = bytes.Clone(b[logHeaderSize+n : logHeaderSize+n+k])
 	return r, nil
 }
@@ -224,8 +260,9 @@ func (w *wal) record(lsn uint64) (logRecord, error) {
 	defer w.ioMu.RUnlock()
 	w.mu.Lock()
 	if lsn < w.base || lsn > w.last {
+		base, last := w.base, w.last
 		w.mu.Unlock()
-		return logRecord{}, ErrCorrupt
+		return logRecord{}, fmt.Errorf("%w: log lookup %d outside [%d,%d]", ErrCorrupt, lsn, base, last)
 	}
 	b := w.unflushed[lsn]
 	loc := w.locations[lsn-w.base]
@@ -248,65 +285,6 @@ func (w *wal) metadata() []logRecord {
 	return slices.Clone(w.records)
 }
 
-// rotate runs at the exclusive maintenance barrier after all log records and
-// data pages have been forced. LSNs never change when the physical prefix moves.
-func (w *wal) rotate(files *walFiles, keep uint64, hook func(string)) error {
-	w.ioMu.Lock()
-	defer w.ioMu.Unlock()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.err != nil {
-		return w.err
-	}
-	if keep < w.base || keep > w.last || w.last != w.durable || len(w.pending) != 0 {
-		return fmt.Errorf("%w: unsafe WAL rotation", ErrCorrupt)
-	}
-	a := walAnchor{Generation: files.anchor.Generation + 1, Base: keep, Bank: 1 - files.anchor.Bank, Checkpoint: w.last}
-	if a.Generation == 0 {
-		return errors.New("WAL generation exhausted")
-	}
-	dest := files.banks[a.Bank]
-	if err := dest.Truncate(0); err != nil {
-		return err
-	}
-	if err := writeAligned(dest, storageHeader(bankMagic, a), 0); err != nil {
-		return err
-	}
-	cut := int(keep - w.base)
-	from := w.locations[cut].offset
-	size := w.offset - from
-	for copied := int64(0); copied < size; {
-		b := directio.Aligned(int(min(int64(1024*1024), size-copied)))
-		n, err := w.file.ReadAt(b, from+copied).Wait()
-		if err != nil {
-			return err
-		}
-		if n != len(b) {
-			return io.ErrUnexpectedEOF
-		}
-		if err = writeAligned(dest, b, walBankHeaderSize+copied); err != nil {
-			return err
-		}
-		copied += int64(n)
-		hook("copy")
-	}
-	if err := dest.Sync(); err != nil {
-		return err
-	}
-	hook("bank-synced")
-	if err := files.publish(a); err != nil {
-		return err
-	}
-	hook("published")
-	w.records = slices.Clone(w.records[cut:])
-	w.locations = slices.Clone(w.locations[cut:])
-	for i := range w.locations {
-		w.locations[i].offset += walBankHeaderSize - from
-	}
-	w.base, w.file = keep, dest
-	w.offset, w.nextOffset = walBankHeaderSize+size, walBankHeaderSize+size
-	return files.reclaimInactive()
-}
 func (w *wal) run() {
 	defer close(w.done)
 	for {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nyan233/sokv/internal/directio"
 )
@@ -15,7 +16,7 @@ type frame struct {
 	mu         sync.RWMutex
 	id         uint64
 	data       []byte
-	decoded    *diskPage
+	decoded    atomic.Pointer[diskPage]
 	pins       int
 	referenced bool
 	dirty      bool
@@ -141,7 +142,9 @@ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
 				} else if n != PageSize {
 					err = ErrCorrupt
 				} else {
-					f.decoded, err = decodePage(f.data, id)
+					var decoded *diskPage
+					decoded, err = decodePage(f.data, id)
+					f.decoded.Store(decoded)
 				}
 			}
 		}
@@ -176,7 +179,7 @@ func (p *bufferPool) flushFrame(f *frame) error {
 	if !f.dirty {
 		return nil
 	}
-	page := f.decoded
+	page := f.decoded.Load()
 	if page == nil {
 		return ErrCorrupt
 	}
@@ -233,7 +236,7 @@ func (p *bufferPool) flush() error {
 			continue
 		}
 		if f.dirty {
-			pg := f.decoded
+			pg := f.decoded.Load()
 			if pg == nil {
 				f.mu.RUnlock()
 				return ErrCorrupt
@@ -276,7 +279,7 @@ func (p *bufferPool) flush() error {
 		if !im.f.mu.TryLock() {
 			continue
 		}
-		pg := im.f.decoded
+		pg := im.f.decoded.Load()
 		if pg != nil && pg.lsn == im.lsn {
 			im.f.dirty = false
 			im.f.recLSN = 0
@@ -289,7 +292,7 @@ func (p *bufferPool) dirtyTable() map[uint64]uint64 {
 	p.mu.Lock()
 	frames := make([]*frame, 0, len(p.frames))
 	for _, f := range p.frames {
-		if f.loading != nil || f.evicting {
+		if f.loading != nil {
 			continue
 		}
 		f.pins++
@@ -321,7 +324,7 @@ func (p *bufferPool) logPage(f *frame, pg *diskPage, r logRecord) (uint64, error
 		return 0, fmt.Errorf("log page %d: %w", pg.id, err)
 	}
 	copy(f.data, b)
-	f.decoded = clonePage(pg)
+	f.decoded.Store(clonePage(pg))
 	if !f.dirty {
 		f.recLSN = lsn
 	}
