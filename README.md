@@ -25,10 +25,12 @@ sokv 是一个 Go 嵌入式有序 KV 存储引擎。本分支重写了原来的�
 | 平台 | 打开与缓存策略 | 异步机制 | 要求 |
 | --- | --- | --- | --- |
 | Linux amd64 / arm64 | `O_DIRECT \| O_SYNC` | `io_uring` SQ/CQ | 内核支持 READ/WRITE 操作，文件系统支持 direct I/O，允许 io_uring 系统调用 |
-| macOS amd64 / arm64 | `F_NOCACHE` | POSIX `aio_read` / `aio_write` | 开启 cgo，安装 Xcode Command Line Tools |
+| macOS amd64 / arm64 | `F_NOCACHE` | 原生 AIO syscall | 支持 `CGO_ENABLED=0`，后端不依赖 C 编译器 |
 | Windows | `FILE_FLAG_NO_BUFFERING \| FILE_FLAG_WRITE_THROUGH` | Overlapped I/O + IOCP | 文件系统/设备接受 4 KiB 对齐 |
 
 平台不能提供所需能力时，打开数据库会报错，不会回退到缓存文件 I/O。macOS 的 `F_NOCACHE` 是该平台的无缓存机制，其语义不能视为 Linux `O_DIRECT` 的逐项等价物。异步请求完成前，缓冲区和控制结构保持存活并固定地址。
+
+Darwin AIO 通过 Go `syscall.Syscall` 调用 `aio_read`、`aio_write`、`aio_error`、`aio_suspend` 和 `aio_return`，无需 cgo。64 位 `aiocb` 和数据缓冲区使用 `runtime.Pinner` 固定，回收完成后才释放。`aio_suspend` 使用会通知 Go 调度器的 `Syscall`，保持阻塞等待完成事件。直接使用 XNU syscall ABI 的平台兼容性由本库维护；Go 的常规 Darwin 封装使用 libSystem 的背景及源码见[设计文档](docs/storage-design.md)。
 
 Linux 的数据文件、两个 WAL bank 和控制文件均以 `O_DIRECT | O_SYNC` 打开，写入成功完成即包含同步持久化，不再调用 `fsync/fdatasync`。Windows 使用 `NO_BUFFERING | WRITE_THROUGH`，不再调用 `FlushFileBuffers`。两者仍使用原生异步提交；同步持久化要求由写请求的完成状态承载。macOS 保留 `F_FULLFSYNC`，因为该平台普通 `O_SYNC` 不提供相同的设备缓存刷新保证，依据见[设计文档](docs/storage-design.md)。WAL 仍先合并逻辑记录再写入，保留 group commit；数据页则每次写入都要求同步持久化，减少独立系统调用不代表吞吐必然提高。
 
@@ -137,6 +139,8 @@ return tx.Commit()
 go test -race -count=1 -timeout 5m ./...
 go vet ./...
 go test -run '^$' -bench '^BenchmarkBLink' -benchtime=100x
+# macOS 原生 AIO，无 cgo；race 工具本身仍要求开启 cgo。
+CGO_ENABLED=0 go test -tags research -count=1 -timeout 5m ./...
 ```
 
 测试只创建新的临时数据库，并将路径记录到测试输出。遵照仓库所有者的规则，测试不删除文件，也不清理旧的 `testdata`；需要自行批准并清理临时产物。`.github/workflows/storage.yml` 定义三平台运行测试及 Linux arm64 编译检查。

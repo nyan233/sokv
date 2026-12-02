@@ -12,7 +12,7 @@ go vet ./...
 go build -o ./ycsb-kv ./cmd/ycsb-kv
 ```
 
-The native sokv backend must work on the host (Darwin requires cgo). Tests retain temporary databases; there is no automatic test-directory cleanup. The database libraries still perform normal internal WAL/SST reclamation within their dedicated database directories.
+The native sokv backend must work on the host. Darwin amd64/arm64 supports `CGO_ENABLED=0` through native AIO syscalls; race testing itself still requires cgo. Tests retain temporary databases; there is no automatic test-directory cleanup. The database libraries still perform normal internal WAL/SST reclamation within their dedicated database directories.
 
 ## Run the complete comparison
 

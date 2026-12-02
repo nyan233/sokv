@@ -2,6 +2,16 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
+## Darwin AIO without cgo — 2026-12-02
+
+The Darwin amd64/arm64 backend now calls native AIO through Go `syscall.Syscall` and has no `import "C"`, C allocation or cgo build requirement. F_NOCACHE, F_FULLFSYNC, worker counts and the 16-request native window are unchanged. The raw syscall ABI and libSystem compatibility tradeoff are documented in [storage-design.md](storage-design.md).
+
+On macOS 27.0.1 / arm64, an independent `CGO_ENABLED=0` probe submitted, waited for and reaped an AIO write with exact offset/content verification. SDK C static assertions checked the aiocb/sigevent sizes and offsets for both arm64 and x86_64; this was a development check, not a build dependency. Probe artifacts remain in `/private/tmp/sokv-darwin-aio-probe-bq6fnb26`. Native Go tests verify the ABI, a request kept registered across GC, exactly-once reaping, nonzero offsets/EOF, rejected submissions, and an accepted read into a PROT_NONE mapping reporting EFAULT on completion while subsequent reads still succeed.
+
+With `CGO_ENABLED=0`, the full research-tagged engine suite passed (engine: 10.492 seconds; direct I/O: 0.411 seconds), as did `go vet -tags research ./...` and the YCSB module's tests (bindings: 1.520 seconds). The same Go backend passed the full race suite (engine: 17.995 seconds; direct I/O: 1.478 seconds); the race tool itself requires `CGO_ENABLED=1`. Existing multi-worker, close/reopen, transaction, MVCC, ARIES and crash/repeated-recovery coverage all ran. CI now also runs the Darwin suite without cgo.
+
+Tests for every root package, including research benchmarks, cross-compiled with cgo disabled for Darwin amd64/arm64, Linux amd64/arm64 and Windows amd64. Only Darwin arm64 was executed. Build artifacts remain in `/private/tmp/sokv-darwin-syscall-validation-x_3zhu2w`. These are correctness checks, not new I/O/YCSB performance measurements. Main and its existing changes remain untouched.
+
 ## Legacy implementation removal — 2026-12-01
 
 With the owner's explicit deletion instruction, removed all 24 files marked `//go:build ignore` (4,418 lines): the prototype B-tree/B+tree, mmap storage helpers, old cache/freelist/transaction/cursor code, encryption scaffolding and their obsolete tests/benchmarks. The current typed facade, codecs, B-link/MVCC/ARIES engine, native I/O, research benchmarks and YCSB bindings remain in use. Removed the old `MaxPageCacheSize` and unused `MaxFreeListPageCacheSize` configuration fields; callers now configure `BufferPoolPages` directly. No legacy build-ignore files or imports of `internal/sys` remain. `go mod tidy -diff` found no dependency changes.

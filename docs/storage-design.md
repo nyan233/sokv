@@ -59,6 +59,12 @@ Native I/O concurrency is configurable with `Config.IOWorkers` (default 4, range
 
 A bounded common admission channel holds up to Workers × QueueDepth requests. Workers consume it independently; native windows add up to at most the same configured total on Linux. Darwin has a per-worker window capped at 16. Windows retains a single exclusively opened file handle and IOCP, a submission driver, Workers dedicated completion threads, and a bounded total window of Workers × QueueDepth. Pending OVERLAPPED entries are published under a mutex before issuing I/O, so another thread can safely process immediate completions. Fatal port errors cancel and drain operations before releasing their pinned buffers.
 
+Darwin amd64/arm64 uses Go's exported `syscall.Syscall` directly for AIO, without cgo or C allocation. XNU assigns aio_return=314, aio_suspend=315, aio_error=317, aio_read=318 and aio_write=319; the implementation uses Go's named constants. The other related entries are aio_fsync=313, aio_cancel=316, lio_listio=320 and aio_suspend_nocancel=421. Ordinary aio_fsync is not a replacement for F_FULLFSYNC and is not used here.
+
+The 64-bit aiocb is 80 bytes, including a 32-byte sigevent; SIGEV_NONE is zero. The kernel copies the control block but retains its user address as the request identity until aio_return. Both the Go control block and its data buffer remain pinned until reaping. aio_error reports operation status in its return value, independently of syscall errno. Failed submissions release pins immediately; accepted requests are reaped even when the operation failed. aio_suspend uses Syscall rather than RawSyscall so a sleeping kernel call does not retain the goroutine's execution slot. EINTR retries the status scan. An unexpected wait failure stops new work on that worker and drains accepted requests by polling before releasing buffers.
+
+Go's ordinary Darwin wrappers moved to libSystem in Go 1.12 for forward compatibility. Its exported Syscall still issues the raw trap on both supported architectures; choosing this AIO path means maintaining the XNU ABI ourselves. ABI layout tests and native tests with cgo disabled guard the current implementation, but do not establish compatibility with future macOS releases. Other standard-library/x/sys operations may still call libSystem; removing cgo does not imply a fully static Darwin executable.
+
 Sync and Truncate acquire the file admission gate exclusively and wait for all accepted requests across every queue while later admissions remain excluded. On Linux, every database file is opened with O_DIRECT | O_SYNC: a successful write CQE carries synchronized file-integrity completion, so Sync adds no fsync/fdatasync syscall after draining. Windows uses NO_BUFFERING | WRITE_THROUGH with OVERLAPPED; its completed writes likewise need no subsequent FlushFileBuffers. O_SYNC/WRITE_THROUGH do not turn the application submission API into blocking writes. The WAL still batches logical records into one aligned write before acknowledging a group. Data writeback submits multiple page writes, each with its own durability requirement; eliminating a separate flush syscall is not evidence of improved throughput.
 
 Darwin retains F_FULLFSYNC after draining. XNU aliases O_FSYNC to O_SYNC and maps it to IO_SYNC in vnode writes. Apple separately documents F_FULLFSYNC as fsync plus a device-cache flush, and warns that ordinary fsync can leave device-buffered writes reordered or missing after power loss. We therefore do not treat Darwin O_SYNC as an equivalent replacement for the current device-cache durability guarantee. See the Apple sources below; no physical power-cut experiment was performed.
@@ -104,6 +110,12 @@ Mode-specific tests cover mixed-mode write skew with and without explicit protec
 - [Linux io_uring UAPI](https://github.com/torvalds/linux/blob/master/include/uapi/linux/io_uring.h)
 - [Linux open(2): O_DIRECT and O_SYNC](https://man7.org/linux/man-pages/man2/open.2.html)
 - [Apple aio_read](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/aio_read.2.html)
+- [Apple XNU syscall numbers and signatures](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master)
+- [Apple XNU AIO control-block ABI](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/aio.h)
+- [Apple XNU AIO validation, completion and reaping](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_aio.c)
+- [Go 1.12: Darwin libSystem transition](https://go.dev/doc/go1.12#darwin)
+- [Go 1.25 Darwin arm64 raw syscall assembly](https://github.com/golang/go/blob/go1.25.0/src/syscall/asm_darwin_arm64.s)
+- [Go 1.25 Darwin amd64 raw syscall assembly](https://github.com/golang/go/blob/go1.25.0/src/syscall/asm_darwin_amd64.s)
 - [Apple XNU fcntl.h: O_FSYNC alias](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/fcntl.h)
 - [Apple XNU vnode write flags](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/vfs/vfs_vnops.c)
 - [Apple fsync(2): device-cache limitations](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/man/man2/fsync.2)

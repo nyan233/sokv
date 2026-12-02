@@ -1,52 +1,72 @@
-//go:build darwin && cgo
+//go:build darwin && (amd64 || arm64)
 
 package directio
 
-/*
-#include <aio.h>
-#include <errno.h>
-#include <stdlib.h>
-#include <signal.h>
-
-static struct aiocb *sokv_aio(int fd, void *buf, size_t n, long long off, int wr, int *err) {
- struct aiocb *cb = calloc(1, sizeof(struct aiocb));
- if (!cb) { *err=ENOMEM; return NULL; }
- cb->aio_fildes=fd; cb->aio_buf=buf; cb->aio_nbytes=n; cb->aio_offset=off;
- cb->aio_sigevent.sigev_notify=SIGEV_NONE;
- int rc = wr ? aio_write(cb) : aio_read(cb);
- if(rc<0) { *err=errno; free(cb); return NULL; }
- return cb;
-}
-static int sokv_ready(struct aiocb **list, int count) {
- for (;;) {
-  for (int i=0; i<count; i++) {
-   if (list[i] && aio_error(list[i])!=EINPROGRESS) return i;
-  }
-  aio_suspend((const struct aiocb *const *)list,count,NULL);
- }
-}
-static long long sokv_await(struct aiocb *cb, int *err) {
- const struct aiocb *list[1]={cb};
- int e;
- while ((e=aio_error(cb))==EINPROGRESS) { aio_suspend(list,1,NULL); }
- long long n=aio_return(cb);
- *err=e;
- free(cb);
- return n;
-}
-*/
-import "C"
-
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
+	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
-type darwinFile struct{ file *os.File }
+// Darwin's 64-bit aiocb/sigevent ABI from XNU bsd/sys/{aio,signal}.h.
+// SIGEV_NONE is zero. The kernel copies the control block on submission but
+// retains its address as the request identity until aio_return reaps it.
+type darwinSigevent struct {
+	notify, signo               int32
+	value, function, attributes uintptr
+}
+type darwinAIOCB struct {
+	fd       int32
+	_        uint32
+	offset   int64
+	buf      *byte
+	nbytes   uint64
+	priority int32
+	_        uint32
+	event    darwinSigevent
+	opcode   int32
+	_        uint32
+}
+
+func darwinAIOSubmit(cb *darwinAIOCB, write bool) syscall.Errno {
+	trap := uintptr(syscall.SYS_AIO_READ)
+	if write {
+		trap = syscall.SYS_AIO_WRITE
+	}
+	_, _, err := syscall.Syscall(trap, uintptr(unsafe.Pointer(cb)), 0, 0)
+	return err
+}
+func darwinAIOError(cb *darwinAIOCB) syscall.Errno {
+	status, _, err := syscall.Syscall(syscall.SYS_AIO_ERROR, uintptr(unsafe.Pointer(cb)), 0, 0)
+	if err != 0 {
+		return err // EINVAL means this address is not registered with the kernel.
+	}
+	// An operation's error (including EINPROGRESS) is the return value, not the
+	// syscall errno. Successful aio_error calls can report failed I/O.
+	return syscall.Errno(status)
+}
+func darwinAIOReturn(cb *darwinAIOCB) (int, syscall.Errno) {
+	n, _, err := syscall.Syscall(syscall.SYS_AIO_RETURN, uintptr(unsafe.Pointer(cb)), 0, 0)
+	return int(n), err
+}
+func darwinAIOSuspend(cbs []*darwinAIOCB) syscall.Errno {
+	// Syscall, rather than RawSyscall, lets the Go scheduler reclaim the execution
+	// slot while blocked. The kernel only copies this list during the call.
+	_, _, err := syscall.Syscall(syscall.SYS_AIO_SUSPEND, uintptr(unsafe.Pointer(&cbs[0])), uintptr(len(cbs)), 0)
+	runtime.KeepAlive(cbs)
+	return err
+}
+
+type darwinFile struct {
+	file   *os.File
+	failed error // owned by this worker; outstanding AIO is drained before exit
+}
 
 func openBackend(path string, depth, workers int) (backend, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
@@ -60,7 +80,7 @@ func openBackend(path string, depth, workers int) (backend, error) {
 	if _, err = unix.FcntlInt(f.Fd(), unix.F_NOCACHE, 1); err != nil {
 		return fail(fmt.Errorf("F_NOCACHE: %w", err))
 	}
-	return &darwinFile{f}, nil
+	return &darwinFile{file: f}, nil
 }
 func (f *darwinFile) runWorkers(depth, workers int, input <-chan *request) {
 	queues := make([]nativeQueue, workers)
@@ -70,16 +90,20 @@ func (f *darwinFile) runWorkers(depth, workers int, input <-chan *request) {
 	runQueues(queues, depth, input)
 }
 func (f *darwinFile) run(depth int, next func() *request) {
+	if f.failed != nil {
+		failRequests(next, f.failed)
+		return
+	}
 	// Darwin has a low per-process AIO limit. Keep a bounded native window,
 	// and refill after any completion rather than waiting in submission order.
 	depth = min(depth, 16)
 	reqs := make([]*request, depth)
 	pins := make([]runtime.Pinner, depth)
-	cbs := make([]*C.struct_aiocb, depth)
+	cbs := make([]*darwinAIOCB, depth)
 	remaining := 0
 	for {
 		for i := range reqs {
-			if reqs[i] != nil {
+			if reqs[i] != nil || f.failed != nil {
 				continue
 			}
 			for {
@@ -87,37 +111,66 @@ func (f *darwinFile) run(depth int, next func() *request) {
 				if r == nil {
 					break
 				}
-				pins[i].Pin(&r.buf[0])
-				var err C.int
-				wr := C.int(0)
-				if r.write {
-					wr = 1
-				}
-				cbs[i] = C.sokv_aio(C.int(f.file.Fd()), unsafe.Pointer(&r.buf[0]), C.size_t(len(r.buf)), C.longlong(r.off), wr, &err)
-				if cbs[i] == nil {
+				cb := &darwinAIOCB{fd: int32(f.file.Fd()), offset: r.off, buf: &r.buf[0], nbytes: uint64(len(r.buf))}
+				pins[i].Pin(cb)
+				pins[i].Pin(cb.buf)
+				if err := darwinAIOSubmit(cb, r.write); err != 0 {
 					pins[i].Unpin()
-					r.complete(Result{Err: unix.Errno(err)})
+					r.complete(Result{Err: err})
 					continue
 				}
+				cbs[i] = cb
 				reqs[i] = r
 				remaining++
 				break
 			}
 		}
 		if remaining == 0 {
+			if f.failed != nil {
+				failRequests(next, f.failed)
+			}
 			return
 		}
-		i := int(C.sokv_ready(&cbs[0], C.int(depth)))
-		var err C.int
-		n := C.sokv_await(cbs[i], &err)
+		i, status := f.ready(cbs)
+		n, err := darwinAIOReturn(cbs[i])
+		if err == syscall.EINPROGRESS {
+			continue // The kernel still owns the request and its buffer.
+		}
 		pins[i].Unpin()
-		result := Result{N: int(n)}
+		result := Result{N: n, Err: f.failed}
+		if status != 0 {
+			result.Err = errors.Join(result.Err, status)
+		}
 		if err != 0 {
-			result = Result{Err: unix.Errno(err)}
+			result.Err = errors.Join(result.Err, err)
+		}
+		if result.Err != nil {
+			result.N = 0
 		}
 		reqs[i].complete(result)
 		reqs[i], cbs[i] = nil, nil
 		remaining--
+	}
+}
+
+func (f *darwinFile) ready(cbs []*darwinAIOCB) (int, syscall.Errno) {
+	for {
+		for i, cb := range cbs {
+			if cb != nil {
+				if status := darwinAIOError(cb); status != syscall.EINPROGRESS {
+					return i, status
+				}
+			}
+		}
+		if f.failed != nil {
+			// A failed wait does not return buffer ownership. Stop accepting new
+			// work, but poll/drain accepted requests before releasing their pins.
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		if err := darwinAIOSuspend(cbs); err != 0 && err != syscall.EINTR {
+			f.failed = fmt.Errorf("aio_suspend: %w", err)
+		}
 	}
 }
 func (f *darwinFile) sync() error {
