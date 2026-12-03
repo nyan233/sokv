@@ -4,6 +4,8 @@
 
 小记录的日志量显著下降，大事务、32 线程批量事务和恢复有明确收益。单条提交和小缓存下的大值写入没有稳定加速，不能将结果概括为所有写入场景都更快。
 
+本轮对应 [论文调研第二项](blink-write-paper-review.md)：从 *Rethinking Logging, Checkpoints, and Recovery for High-Performance Storage Engines* 借鉴页内操作日志与紧凑编码，从 PostgreSQL `full_page_writes` 官方说明借鉴撕裂页需要完整恢复基底的原则。原文链接、章节和适用限制在该调研文档中。sokv 保留单一 WAL、ARIES 和 fuzzy checkpoint；“每次 clean→dirty 留完整镜像”的具体规则是本项目的工程适配，并非照搬 PostgreSQL 的 checkpoint 规则，也未实现论文的整套 PMem/连续 checkpoint 架构。下面的数据全部来自 sokv 实测。
+
 ## 实现与恢复边界
 
 - 页从干净变脏时先记录完整后镜像；同一个脏页周期内，叶子 key/head 修改和已有小版本页的槽追加/空槽复用使用增量记录。

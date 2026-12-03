@@ -2,9 +2,26 @@
 
 调研日期：2026-12-03。代码基线：`main`，`5133236`。本文只分析，不修改引擎。保留固定 8 KiB 页、事务读到自己的写入、Begin 快照、可选乐观/悲观策略及 ARIES 恢复。论文事实与针对 sokv 的工程推断分别标明；论文加速比不是 sokv 的预测值。
 
-第一项的后续实现与独立 A/B 见 [WAL 并行构建结果](wal-parallel-results.md)；下面仍保留调研时的基线结论。
+第一、二项现已落地：见 [WAL 并行构建结果](wal-parallel-results.md)（`2dc2188`）和 [增量 WAL 与恢复协议实测](wal-delta-results.md)（`6d3772b`）。除下面的落地状态外，正文仍保留调研时的基线结论，不能把其中的“当前瓶颈”当作 v06 实现状态。
 
 前一轮 [NVMe 论文笔记](nvme-btree-paper-notes.md) 的代码基线为 `0d7e7b7`，描述了尚未实现版本槽页和 WAL 块打包时的问题。当前已有这些实现，不能再将“一条小版本至少占一页”“每条逻辑日志单独对齐”作为本轮瓶颈。
+
+## 论文、实现与实测对应（截至 v06）
+
+论文提供设计思路和实验依据；下表中的代码是适配 sokv 的工程实现，不能等同于复现整篇论文。历史报告各自保留当时的格式和基线，性能数据不能跨轮直接相乘。
+
+| 来源或依据 | sokv 采用的部分与边界 | 代码入口 | 验证与状态 |
+| --- | --- | --- | --- |
+| 本地空间/锁等待采样；Bf-Tree、How to Write to SSDs 的密度和打包方向，见前轮笔记 | 常驻读绕过 pin/unpin、共享版本槽页、WAL 块打包；没有实现 mini-page 或整库 out-of-place 映射 | [buffer.go](../buffer.go)、[versions.go](../versions.go)、[wal_blocks.go](../wal_blocks.go) | 已实现；[第一轮报告](nvme-optimization-results.md)，是组合 A/B，不能逐项归因给论文 |
+| LRU-C，见前轮笔记 §1 | 清洁 victim、共享批量刷脏；保留 CLOCK，未复现整套 LRU-C | [buffer.go](../buffer.go) | 已实现；[第一轮报告](nvme-optimization-results.md) |
+| What Modern NVMe Storage Can Do / PA-Tree，见前轮笔记 §2、§8 | 完成后持续补充 I/O 空位；没有采用 SPDK、512 B 节点或论文任务调度器 | [internal/directio](../internal/directio) | 已实现机制；[第一轮报告](nvme-optimization-results.md)明确未证明独立吞吐收益 |
+| Aether，见下文 §1 | 逻辑 LSN 预留、并行编码、连续前缀发布；不含 consolidation array、Early Lock Release 或多 WAL | [wal.go](../wal.go)、[buffer.go](../buffer.go) | 已实现；[并行 WAL 报告](wal-parallel-results.md)，含吞吐、p99、锁等待和失败路径测试 |
+| Rethinking Logging，见下文 §2 | 叶子 key/head 和版本槽的页内操作日志；保留 ARIES、单一 WAL，未移植整套日志/checkpoint 架构 | [wal_delta.go](../wal_delta.go)、[blink.go](../blink.go)、[versions.go](../versions.go) | 已实现；[增量 WAL 报告](wal-delta-results.md)，含空间、写入和恢复测量及回退场景 |
+| PostgreSQL full_page_writes 官方文档，见下文 torn-page 小节 | 借鉴完整基底保护撕裂页的原则；sokv 使用“每次 clean→dirty 首次更新留完整镜像”，不是照搬 checkpoint 后首次修改的规则 | [buffer.go](../buffer.go)、[wal_delta.go](../wal_delta.go)、[engine.go](../engine.go) | 已实现；[恢复不变量](storage-design.md#aries-and-wal)及[故障测试说明](wal-delta-results.md#正确性验证与复现)；这是工程适配规则 |
+| B-Trees Are Back，见下文 §3 | fence prefix、key head、增量页布局/按需压实 | 尚未实现；现有槽页不能视作复现该布局 | 后续候选，无本项目收益结论 |
+| Contention and Space Management，见下文 §4 | 热点提前分裂、XMerge | 尚未实现；当前仍是满页分裂，没有节点合并 | 后续候选，无本项目收益结论 |
+
+Graveyard、FatTuple、Early Lock Release、SPDK/FDP/ZNS 等仍属于前轮笔记中的研究方向，不在已完成优化范围内。论文原文、章节、实验条件和不适用的假设见本篇及 [NVMe 论文笔记](nvme-btree-paper-notes.md)；最新协议以 [存储设计](storage-design.md) 为准。
 
 ## 结论
 
@@ -19,7 +36,7 @@
 
 以上排序以当前源码路径和独立实测为依据；实测部分另附于本文末尾。前两项的瓶颈证据应优先于论文中某个倍数。
 
-## 当前实现的对应位置
+## 调研时基线的对应位置（5133236）
 
 - [`wal.go`](../wal.go) 的 `append` 持有 `w.mu` 执行 `build` 和 `encodeRecord`；[`buffer.go`](../buffer.go) 的 `logPage` 在 builder 内设置 pageLSN 并调用 `encodePage`。因此整个页编码、校验及记录压缩都进入全局临界区。树页的 DEFLATE 编码器已经池化，问题不是每次创建压缩器。
 - [`versions.go`](../versions.go) 的 `writeSmallVersion` 在版本分片及页锁保护下更新槽页并记录页面。当前已有槽页，后续候选是减少一次插入对整个版本页的重排和重新编码。

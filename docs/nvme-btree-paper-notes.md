@@ -2,6 +2,8 @@
 
 调研日期：2026-12-01。后续实现及 A/B 结果见 [nvme-optimization-results.md](nvme-optimization-results.md)，下文的代码瓶颈描述保留为改动前基线。代码基线：`codex/blink-aries-mvcc`，`0d7e7b7`。这是原始论文核验与工程判断，论文数字不是 sokv 的实测加速比；本地基准另列。保留用户指定的固定 8 KiB 磁盘页。
 
+后续 WAL 并行构建、增量 WAL，以及各篇论文的已实现/未实现状态，统一见 [论文、实现与实测对应表](blink-write-paper-review.md)。其中 *B-Trees Are Back* 已在后续调研取得作者原文并单独分析；本文末尾的访问限制保留为本次调研的历史记录。
+
 ## 结论与筛选标准
 
 B-link 解决树的并发遍历和结构更新；NVMe 性能还取决于页面密度、版本布局、日志粒度、缓存热路径和持续在途 I/O。值得移植的技术多数来自现代 B+Tree 存储引擎研究，不能把这些论文一概称作“B-link 算法优化”。

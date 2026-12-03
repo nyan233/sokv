@@ -2,6 +2,8 @@
 
 日期：2026-12-03。基线为 `513323685ba75ebdf7d81397182e18bbbe214992`；实现分支为 `codex/parallel-wal-build`。本轮只落地 [论文调研](blink-write-paper-review.md) 的第一项：WAL 并行构建及配套的按需 group force。固定 8 KiB 页、v05 磁盘格式、MVCC、ARIES、用户 API 和 durable Commit 不变。
 
+具体借鉴 *Aether: A Scalable Approach to Logging* 的“预留、并行填充、顺序释放”分离思路，原文与证据限制见调研文档 §1。sokv 预留逻辑 LSN 和内存预算，压缩后才决定物理偏移；没有移植 consolidation array 或 Early Lock Release。按需 force 的协调是本项目针对实测等待问题的配套实现，不能把下文整体收益当作 Aether 单项技术的复现结果。后续 v06 的增量 redo 另见 [增量 WAL 报告](wal-delta-results.md)，本报告保持 v05 实验口径。
+
 ## 实现及边界
 
 - 在 WAL mutex 下分配逻辑 LSN 和记录预算，页编码、CRC、DEFLATE/游程编码在调用者 goroutine 中并行执行。没有新增编码线程池或改变原生 I/O worker 数。

@@ -124,6 +124,8 @@ Mode-specific tests cover mixed-mode write skew with and without explicit protec
 
 ## Primary references
 
+The [paper-to-implementation map](blink-write-paper-review.md) records adopted ideas, code entry points, measured results and unimplemented candidates. The [earlier NVMe review](nvme-btree-paper-notes.md) covers buffer management, page density and I/O scheduling. Each review includes original-paper links, relevant sections and experiment limitations. Aether informs the parallel WAL construction; Rethinking Logging informs the small page-operation records; the full-image anchor rule is sokv's adaptation to its own fuzzy checkpoint and writeback protocol. See the separate [parallel WAL](wal-parallel-results.md) and [incremental WAL](wal-delta-results.md) implementation reports for tests and local A/B measurements.
+
 - [Lehman and Yao, Efficient Locking for Concurrent Operations on B-Trees](https://www.csd.uoc.gr/~hy460/pdf/p650-lehman.pdf)
 - [Mohan et al., ARIES](https://db.csail.mit.edu/madden/html/aries.pdf)
 - [Linux io_uring UAPI](https://github.com/torvalds/linux/blob/master/include/uapi/linux/io_uring.h)
