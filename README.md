@@ -55,11 +55,55 @@ func main() {
 
 只读事务使用 `db.Begin(ctx, true)`；范围读取使用 `tx.Scan(start, end)`。事务读取 Begin 时的快照和自己的修改。冲突通过错误返回，由调用方决定是否重试；并发策略、配置和泛型 API 见 [KV 使用指南](docs/kv-guide.md)。
 
-需要在同一文件中组织多棵树时，用 `tx.CreateBucketIfNotExists([]byte("users"))` 取得 Bucket，再调用它的 `Get/Put/Scan`；多个 Bucket 的修改可以在同一事务提交。[Bucket 示例与嵌套操作](docs/buckets.md)。
-
 `sokv.Open` 打开的文件数据库默认共用 128 MiB 原始页缓存预算和按 CPU 逻辑线程数配置的 I/O worker。需要独立资源或自定义容量时，用 `NewInstance` 创建实例，再通过 `instance.Open` 创建或打开文件数据库，见[实例配置示例](docs/kv-guide.md#实例与文件数据库)。
 
 项目仍在开发中，当前格式不兼容旧版本；已有数据库请先阅读[格式与兼容性](docs/storage-overview.md#文件格式与兼容性)。
+
+## Bucket
+
+一个文件 DB 可以保存多棵独立的树。沿用上面的 import 和已打开的 `db`，下面的函数创建两个 Bucket，并在同一事务中读写、一起提交：
+
+```go
+func writeBuckets(ctx context.Context, db *sokv.DB) error {
+	tx, err := db.Begin(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer tx.Close() // 未提交时回滚两个 Bucket 的修改
+
+	users, err := tx.CreateBucketIfNotExists([]byte("users"))
+	if err != nil {
+		return err
+	}
+	orders, err := tx.CreateBucketIfNotExists([]byte("orders"))
+	if err != nil {
+		return err
+	}
+	if _, err := users.Put([]byte("42"), []byte("Alice")); err != nil {
+		return err
+	}
+	if _, err := orders.Put([]byte("1001"), []byte("user:42")); err != nil {
+		return err
+	}
+	value, found, err := users.Get([]byte("42")) // 提交前即可读到自己的写入
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	fmt.Printf("user = %s (found: %t)\n", value, found)
+	return nil
+}
+```
+
+在上面的 `main` 中调用 `writeBuckets(context.Background(), db)` 并检查返回错误，即可输出 `user = Alice (found: true)`。
+
+- 打开已有 Bucket：`tx.Bucket(name)`，缺失返回 `nil, nil`；只读事务也可使用。
+- 扫描与删除键：`bucket.Scan(start, end)`、`bucket.Delete(key)`。
+- 嵌套与管理：`bucket.CreateBucketIfNotExists(name)` 创建子 Bucket，`tx.BucketNames()` 枚举顶层名称，`tx.DeleteBucket(name)` 删除整个 Bucket。
+
+Bucket 句柄只在所属事务内有效，新事务需要重新打开。普通键与子 Bucket 不能同名。[完整用法与事务语义](docs/buckets.md)。
 
 ## Benchmark
 
