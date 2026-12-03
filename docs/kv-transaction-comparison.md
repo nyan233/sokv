@@ -2,7 +2,7 @@
 
 调研日期：2026-12-01。sokv 基线：`codex/blink-aries-mvcc` 的 `b72cc89`。本文比较单机嵌入式库的事务接口与实现语义，不比较吞吐量；GitHub 星数只用于解释样本选择，不代表隔离正确性或生产使用量。市场资料采用项目官方文档、头文件和源码；源码推断单独标明。
 
-后续实现说明：本分支已增加每事务 `Pessimistic/Optimistic` 选择和显式 `GetForUpdate`。下文“当前实现”和建议保留调研时的 `b72cc89` 基线，新的行为以 [README 的并发策略说明](../README.md#选择并发策略) 和 [存储设计](storage-design.md#transaction-contract) 为准。
+后续实现说明：本分支已增加每事务 `Pessimistic/Optimistic` 选择和显式 `GetForUpdate`。下文“当前实现”和建议保留调研时的 `b72cc89` 基线，新的行为以 [并发策略使用说明](kv-guide.md#选择并发策略) 和 [存储设计](storage-design.md#transaction-contract) 为准。
 
 ## 结论
 

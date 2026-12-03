@@ -6,7 +6,7 @@
 
 JSON 基线为 `3dc6e39748914b0154d2b2a55ddc10b2c846f5d3`，优化版为本次提交的 SQL v2 codec。两者使用逐字节相同的 [Go benchmark](../sql/storage_benchmark_test.go)，分别调用各版本真实的 encode/decode 和 SQL 驱动；没有在新版本中模拟旧 JSON。测量发生在提交前，因此 [构建记录](sql-storage-build.json) 的两个 HEAD 均为基线提交，同时记录了工作区状态和每个 SQL 源文件的 SHA-256。最终 Go 源文件已与测量快照核对。
 
-二进制行包含版本、列数、NULL 位图及按 schema 排列的字段；数值保持原始位表示，TEXT/BLOB 使用长度加原始字节，不再进行 JSON 转义或 BLOB base64 转换。编码先计算大小，一次分配行缓冲区。解码得到的 TEXT/BLOB 拥有自己的字节，不用借用输入缓冲区换取速度。catalog/default 同样采用二进制。完整格式和兼容性见 [SQL 包文档](../sql/README.md#存储与边界)。
+二进制行包含版本、列数、NULL 位图及按 schema 排列的字段；数值保持原始位表示，TEXT/BLOB 使用长度加原始字节，不再进行 JSON 转义或 BLOB base64 转换。编码先计算大小，一次分配行缓冲区。解码得到的 TEXT/BLOB 拥有自己的字节，不用借用输入缓冲区换取速度。catalog/default 同样采用二进制。完整格式和兼容性见 [SQL 设计文档](sql-design.md#存储与边界)。
 
 SQL v2 不兼容旧 JSON 表，访问时明确返回 `ErrStorageFormat`；没有自动迁移。底层 KV v05、MVCC、ARIES、表写保护和持久化配置保持原样。
 
