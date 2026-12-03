@@ -2,6 +2,18 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
 
+## SQL driver — 2026-12-03
+
+Added the independent `github.com/nyan233/sokv/sql` package with a `database/sql` connector borrowing an existing KV database. There are no new dependencies or engine/format changes. The SQL subset, table-level write protection, snapshot isolation, whole-transaction execution-error rollback policy and full-table materialization limits are documented in [sql/README.md](../sql/README.md).
+
+All functional tests use the public `database/sql` API. Coverage includes DDL/DML, parameters and prepared statements, defaults and constraints, typed INTEGER/BLOB persistence, simultaneous UPDATE assignment, NULL logic, numeric overflow and exact mixed numeric comparison, rollback of partially applied multi-row statements and prior statements, begin-time snapshots and own writes, readonly/isolation handling, two pools sharing one KV, independent table writers, same-table and stale-DROP conflicts, transactional DROP/recreate with old readers, context deadlines during lock waits, and concurrent pool/prepared-statement use. A child process exits without Close after committed DML and checkpointed but uncommitted DROP/CREATE/INSERT; two successive reopens verify committed rows survive and loser DDL/DML are undone. Tests retain their artifact directories.
+
+The cancellation test initially exposed loss of the statement's DeadlineExceeded identity when its callback canceled the underlying transaction. The driver now preserves the statement context error along with the storage error. Parser regression checks also reject quoted strings used as operators and a trailing identifier named `eof`; multi-statement input cannot be silently accepted.
+
+With `CGO_ENABLED=0`, `go test -tags research -count=1 -timeout=3m ./...` passed (engine 11.453 s, direct I/O 0.537 s, SQL 1.620 s). `go vet -tags research ./...` passed. With `CGO_ENABLED=1` for the race tool, the complete research-tagged race suite passed (engine 18.270 s, direct I/O 1.692 s, SQL 4.293 s). The YCSB module's tests passed with cgo disabled (bindings 0.915 s). A 10-second, two-worker parser/scalar-evaluator fuzz run passed after 94,241 executions; it is a bounded smoke test, not exhaustive SQL verification.
+
+Every root package's tests, including research-tagged tests, cross-compiled with cgo disabled for Darwin arm64/amd64, Linux arm64/amd64 and Windows amd64. Binaries and cross-build logs remain in `/private/tmp/sokv-sql-validation-dt995ocy`. Only Darwin arm64 was executed; there was no new performance measurement or physical power-cut test. Implementation worktree: `/private/tmp/sokv-sql-layer`, branch `codex/sql-layer`. Main and its pre-existing local changes remain untouched.
+
 ## Darwin AIO without cgo — 2026-12-02
 
 The Darwin amd64/arm64 backend now calls native AIO through Go `syscall.Syscall` and has no `import "C"`, C allocation or cgo build requirement. F_NOCACHE, F_FULLFSYNC, worker counts and the 16-request native window are unchanged. The raw syscall ABI and libSystem compatibility tradeoff are documented in [storage-design.md](storage-design.md).
