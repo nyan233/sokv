@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql/driver"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,7 +12,7 @@ import (
 )
 
 func buildSchema(st *program, args []driver.Value) (*schema, error) {
-	s := &schema{Version: 1, Primary: -1}
+	s := &schema{Version: sqlStorageVersion, Primary: -1}
 	seen := make(map[string]bool)
 	primary := st.primary
 	for _, d := range st.definitions {
@@ -51,10 +50,8 @@ func buildSchema(st *program, args []driver.Value) (*schema, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.Columns[i].Default, err = json.Marshal(v)
-		if err != nil {
-			return nil, err
-		}
+		s.Columns[i].HasDefault = true
+		s.Columns[i].Default = v
 	}
 	return s, nil
 }
@@ -81,12 +78,8 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, st *program, s *schem
 	}
 	defaults := make([]driver.Value, len(s.Columns))
 	for i, c := range s.Columns {
-		if c.Default != nil {
-			v, err := decodeValue(c, c.Default)
-			if err != nil {
-				return 0, err
-			}
-			defaults[i] = v
+		if c.HasDefault {
+			defaults[i] = c.Default
 		}
 	}
 	for _, exprs := range st.values {
@@ -221,17 +214,20 @@ func (v *vm) create() error {
 	if err != nil {
 		return err
 	}
-	_, found, err := v.tx.GetForUpdate(catalogKey(v.p.table))
+	existing, found, err := v.tx.GetForUpdate(catalogKey(v.p.table))
 	if err != nil {
 		return err
 	}
 	if found {
+		if _, err := decodeSchema(existing); err != nil {
+			return err
+		}
 		if v.p.conditional {
 			return nil
 		}
 		return fmt.Errorf("%w: %s", ErrTableExists, v.p.table)
 	}
-	data, err := json.Marshal(s)
+	data, err := encodeSchema(s)
 	if err != nil {
 		return err
 	}

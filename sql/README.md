@@ -1,6 +1,6 @@
 # sokv/sql
 
-一个直接叠加在 sokv 上的嵌入式 SQL 小包，提供标准 `database/sql/driver` 接口。语法解析使用 PingCAP 独立 parser 模块，编译成内部 opcode 后操作 sokv；不启动 SQL 服务，也不改变 KV 引擎、v05 磁盘格式或 SQL 行编码。
+一个直接叠加在 sokv 上的嵌入式 SQL 小包，提供标准 `database/sql/driver` 接口。语法解析使用 PingCAP 独立 parser 模块，编译成内部 opcode 后操作 sokv。表结构、默认值和行使用 SQL v2 二进制编码；不启动 SQL 服务，底层 KV 页/WAL 仍为 v05。
 
 ## 接入
 
@@ -71,7 +71,7 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 语法以所固定的 PingCAP 版本为准，执行语义仍是本包文档中的 sokv SQL 子集，**不宣称 MySQL 行为兼容**。启用 `ANSI_QUOTES` 和 `NO_BACKSLASH_ESCAPES`：双引号继续表示标识符，反斜线在字符串中保持字面值。额外接受反引号、`#` 注释、隐式投影别名、`LIMIT offset, count` 以及 `COUNT(1)`；`SELECT ALL` 和解析器的 SQL_CACHE/SQL_NO_CACHE 标记不改变执行结果，本层没有查询缓存。
 
-表名/列名现在使用 AST 中保留的原始写法，均区分大小写，**不再自动把未加引号的名称转成小写**；SQL 关键字仍不区分大小写。旧库无需迁移，旧版创建的未加引号名称已存成小写，访问时请使用该实际名称。关键字作为标识符时须加引号。`DEFAULT` 支持 parser 接受的常量，不能使用参数占位符；`--` 注释遵循 MySQL 规则，两个短横后需要空白。
+表名/列名现在使用 AST 中保留的原始写法，均区分大小写，**不再自动把未加引号的名称转成小写**；SQL 关键字仍不区分大小写。手写 parser 版本创建的未加引号名称已存成小写，导出旧表时请使用该实际名称；当前二进制格式与旧 JSON 表不兼容，见下方存储说明。关键字作为标识符时须加引号。`DEFAULT` 支持 parser 接受的常量，不能使用参数占位符；`--` 注释遵循 MySQL 规则，两个短横后需要空白。
 
 ## SQL 子集
 
@@ -98,7 +98,7 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 | `BOOLEAN`（`BOOL`，以及被 parser 归为相同类型的 `TINYINT(1)`） | bool |
 | `BLOB` | []byte，通过参数传入；空非 nil 切片是空 BLOB，nil 切片是 NULL |
 
-主键仅允许 INTEGER/TEXT，隐含 NOT NULL。编码后的主键（含命名空间和表名）不能超过 KV 的 1 KiB 限制；JSON 编码后的整行不能超过 64 MiB。整行按列类型编解码，INTEGER 不经 float64 中转，BLOB 使用 JSON base64，因此实际可用原始 BLOB 容量小于 64 MiB。
+主键仅允许 INTEGER/TEXT，隐含 NOT NULL。编码后的主键（含命名空间和表名）不能超过 KV 的 1 KiB 限制；二进制编码后的整行不能超过 64 MiB，包含行头、NULL 位图及字段长度。INTEGER/REAL 使用原始 64 位表示，TEXT/BLOB 保存原始字节，不转 JSON 或 base64。例如仅含 INTEGER 主键和 BLOB 的两列表，BLOB 最大为 `64 MiB - 19` 字节。
 
 不进行字符串到数值的隐式转换。整数除法向零截断，浮点/整数混合运算输出 REAL，除零报错。混合 INTEGER/REAL 比较保留整数精度。NULL 使用 SQL 三值逻辑：`NULL = NULL` 为 NULL，`WHERE NULL` 不匹配；请使用 `IS NULL`。布尔表达式不承诺短路求值。升序 NULL 在前、降序 NULL 在后；没有 ORDER BY 时不保证输出顺序。ORDER BY 使用源表列名，不解析投影别名或列序号。
 
@@ -115,7 +115,7 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 驱动开始执行一条语句后，解析/绑定、查询、约束、存储或 context 错误会回滚**整个显式事务**，包括此前成功的语句；后续操作返回 `ErrTxAborted`，直到调用方 Commit/Rollback 结束它。失败事务的 Commit 返回错误，Rollback 完成清理。自动提交的多行语句也具有整体原子性，不保留前半部分。尚未到达驱动的 `database/sql` 参数转换/参数数量错误、Prepare 错误，以及调用方 `Rows.Scan` 转换错误不触发这一策略。
 
-`ErrSyntax/ErrConstraint/ErrTableNotFound/ErrTableExists/ErrColumnNotFound/ErrUnsupported/ErrTxAborted` 可用 `errors.Is` 判断；底层 `sokv.ErrConflict/ErrCommitUnknown` 等身份保留。`ErrCommitUnknown` 仍表示持久化结果不确定，应重开恢复并核对结果，不能把它视作确定回滚。SQL 不回滚应用的外部副作用。
+`ErrSyntax/ErrConstraint/ErrTableNotFound/ErrTableExists/ErrColumnNotFound/ErrUnsupported/ErrStorageFormat/ErrTxAborted` 可用 `errors.Is` 判断；底层 `sokv.ErrConflict/ErrCommitUnknown` 等身份保留。`ErrCommitUnknown` 仍表示持久化结果不确定，应重开恢复并核对结果，不能把它视作确定回滚。SQL 不回滚应用的外部副作用。
 
 语句的 context 超时会使所在事务失效；后续回滚需要完成底层撤销和持久化，取消不承诺立即完成所有清理。当前查询先把候选行、排序和结果收集到内存，再交给 `database/sql.Rows`。自动提交查询返回 Rows 前已经释放 KV 快照；显式事务的快照保留到事务结束。
 
@@ -123,9 +123,26 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 保留键前缀 `\x00sokv.sql/v1/`。catalog 保存表定义和默认值，行键包含表名与主键。应用可在同一个 KV 中使用其他命名空间，**不要直接修改 SQL 前缀下的键**，否则会绕过 schema 和并发保护。
 
+SQL v2 **不兼容旧 JSON 表**。访问旧 catalog/row 会返回 `ErrStorageFormat`，`CREATE TABLE IF NOT EXISTS` 也不会把旧格式视为可用的新表。键前缀保持不变是为了能明确识别旧表，而不是让它们悄悄消失。请使用新的数据库目录；要保留旧表时，先用 `3dc6e39` 或对应旧版本导出再导入。本次没有自动迁移或 JSON 回退路径。
+
+所有多字节整数均为 little-endian；主键在 KV 键中的排序编码保持原样。
+
+| 记录 | 二进制布局 |
+| --- | --- |
+| 行 | `SKR` + 版本 byte `2` + 列数 uint16 + `ceil(列数/8)` 字节 NULL 位图 + 按 schema 顺序排列的非 NULL 值 |
+| catalog | `SKS` + 版本 byte `2` + 列数 uint16 + 主键列序号 uint16 + 各列描述 |
+| 列描述 | 名字字节数 uint8 + UTF-8 名字 + 类型 byte + 标志 byte + 可选非 NULL 默认值 |
+| INTEGER / REAL | 8 字节二补码 / IEEE-754 位模式；保留 int64 极值和浮点负零 |
+| BOOLEAN | 1 字节，只有 0/1 合法 |
+| TEXT / BLOB | uint32 字节长度 + 原始字节；TEXT 必须是有效 UTF-8 |
+
+类型编号依次为 INTEGER=1、REAL=2、TEXT=3、BOOLEAN=4、BLOB=5。列标志 bit 0 表示 NOT NULL，bit 1 表示存在 DEFAULT，bit 2 表示 DEFAULT NULL；其余位必须为 0。NULL 位图中第 i 列对应 bit `i % 8`，1 表示 NULL，最后一个字节的未使用位必须为 0。没有默认值、DEFAULT NULL、空字符串和空 BLOB 分别表示。
+
+编码先验证并计算总长度，一次分配行缓冲区。解码在分配变长字段前检查长度，并拒绝截断、尾随字节、无效类型/标志、NOT NULL 违例、非法 UTF-8 和非有限浮点值。解码后的 TEXT/BLOB 不借用输入缓冲区，避免上层持有或修改数据时产生别名问题。数据完整性继续依赖 KV 页/WAL 的校验。
+
 表结构、行、DROP 清理全部进入同一个底层事务，持久化、MVCC、撤销、恢复和回收均由现有引擎负责。没有独立 SQL WAL。正常重开和异常进程退出后的恢复均有标准接口测试。
 
-这是功能优先的初版：查询/范围修改目前扫描整表，主键等值查询也未下推为点查；LIMIT 不会限制扫描内存。JSON 行编码、全量结果物化和表级写保护不适合直接代表底层 KV 的 NVMe 性能。没有宣称 SQL 性能提升或完整 SQL 标准兼容。
+查询/范围修改目前仍扫描整表，主键等值查询也未下推为点查；LIMIT 不会限制扫描内存。全量结果物化和表级写保护仍限制整体吞吐，SQL 压测不代表底层 KV 的 NVMe 极限。二进制格式与真实 JSON 基线的对比方法见[压测说明](../benchmarks/sql-storage/README.md)，测量结果见[性能报告](../docs/sql-storage-results.md)。
 
 运行验证：
 

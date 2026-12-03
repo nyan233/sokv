@@ -757,6 +757,69 @@ func TestSQLCrashRecovery(t *testing.T) {
 	}
 }
 
+func TestBinaryTableStorageReopenAndFormatRejection(t *testing.T) {
+	db, kv, cfg := open(t)
+	exec(t, db, `CREATE TABLE binary_rows (id INTEGER PRIMARY KEY, text TEXT DEFAULT NULL, empty TEXT DEFAULT '', payload BLOB, enabled BOOLEAN DEFAULT FALSE)`)
+	payload := bytes.Repeat([]byte{0, 1, 255, 128, 34}, 5000)
+	exec(t, db, `INSERT INTO binary_rows (id, payload) VALUES (?, ?)`, int64(math.MinInt64), payload)
+	raw, err := kv.Begin(context.Background(), true)
+	must(t, err)
+	defer raw.Close()
+	catalog, found, err := raw.Get([]byte("\x00sokv.sql/v1/m/binary_rows"))
+	must(t, err)
+	if !found || !bytes.HasPrefix(catalog, []byte("SKS\x02")) {
+		t.Fatalf("catalog is not binary: %x", catalog)
+	}
+	pairs, err := raw.Scan([]byte("\x00sokv.sql/v1/r/binary_rows\x00"), []byte("\x00sokv.sql/v1/r/binary_rows\x01"))
+	must(t, err)
+	if len(pairs) != 1 || !bytes.HasPrefix(pairs[0].Value, []byte("SKR\x02")) {
+		t.Fatal("row is not binary")
+	}
+	must(t, raw.Close())
+	must(t, db.Close())
+	must(t, kv.Close())
+	kv2, err := sokv.Open(cfg)
+	must(t, err)
+	db2 := sql.OpenDB(sokvsql.NewConnector(kv2))
+	defer func() { must(t, db2.Close()); must(t, kv2.Close()) }()
+	var id int64
+	var text sql.NullString
+	var empty string
+	var blob []byte
+	var enabled bool
+	must(t, db2.QueryRow(`SELECT * FROM binary_rows`).Scan(&id, &text, &empty, &blob, &enabled))
+	if id != math.MinInt64 || text.Valid || empty != "" || enabled || !bytes.Equal(blob, payload) {
+		t.Fatal("binary row or defaults changed across reopen")
+	}
+	// Model a table created by the previous JSON writer. Errors must not rewrite
+	// the old catalog or make the table silently disappear into another namespace.
+	old := []byte(`{"Version":1,"Columns":[{"Name":"id","Kind":"INTEGER","NotNull":true}],"Primary":0}`)
+	writer, err := kv2.Begin(context.Background(), false)
+	must(t, err)
+	defer writer.Close()
+	_, err = writer.Put([]byte("\x00sokv.sql/v1/m/legacy"), old)
+	must(t, err)
+	must(t, writer.Commit())
+	if err := db2.QueryRow(`SELECT * FROM legacy`).Scan(&id); !errors.Is(err, sokvsql.ErrStorageFormat) {
+		t.Fatal(err)
+	}
+	if _, err := db2.Exec(`INSERT INTO legacy VALUES (1)`); !errors.Is(err, sokvsql.ErrStorageFormat) {
+		t.Fatal(err)
+	}
+	if _, err := db2.Exec(`CREATE TABLE IF NOT EXISTS legacy (id INTEGER PRIMARY KEY)`); !errors.Is(err, sokvsql.ErrStorageFormat) {
+		t.Fatal(err)
+	}
+	reader, err := kv2.Begin(context.Background(), true)
+	must(t, err)
+	defer reader.Close()
+	got, found, err := reader.Get([]byte("\x00sokv.sql/v1/m/legacy"))
+	must(t, err)
+	must(t, reader.Close())
+	if !found || !bytes.Equal(got, old) {
+		t.Fatal("incompatible catalog was changed")
+	}
+}
+
 func ExampleNewConnector() {
 	kv, err := sokv.Open(sokv.Config{RootDir: "data", Name: "example"})
 	if err != nil {
