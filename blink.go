@@ -183,6 +183,7 @@ func (t *blinkTree) change(key []byte, head uint64, r logRecord) (uint64, uint64
 		r.Key = key
 		r.Before = old
 		r.After = head
+		r.Delta = deltaLeafHead
 		lsn, e := t.pool.logPage(f, p, r)
 		t.release(f)
 		return lsn, old, e

@@ -12,7 +12,7 @@ const logBlockHeaderSize = 32
 const targetLogBlockSize = 64 * 1024
 const maxLogBlockSize = 128 * 1024 * 1024
 
-var walBlockMagic = []byte("SOKVWB05")
+var walBlockMagic = []byte("SOKVWB06")
 
 // Blocks become immutable when the log writer takes its pending batch. A later
 // force never rewrites padding in an already durable block, so a torn append

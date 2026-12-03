@@ -17,7 +17,7 @@ import (
 
 const (
 	logBegin  uint8 = iota + 1
-	logSystem       // redo-only page image: allocation or B-link structural action
+	logSystem       // redo-only page operation: allocation, version or structure
 	logUpdate       // physiological redo with key-based logical undo
 	logCommit
 	logAbort
@@ -28,10 +28,10 @@ const (
 )
 const logHeaderSize = 96
 
-var walMagic = []byte("SOKVLG05")
+var walMagic = []byte("SOKVLG06")
 
 type logRecord struct {
-	Kind                                         uint8
+	Kind, Delta                                  uint8
 	LSN, Tx, Prev, UndoNext, Page, Before, After uint64
 	Key, Data                                    []byte
 }
@@ -40,7 +40,7 @@ func encodeRecord(r logRecord) []byte {
 	data := r.Data
 	codec := byte(0)
 	versionImage := false
-	if len(data) == PageSize && bytes.Equal(data[:8], pageMagic) {
+	if r.Delta == 0 && len(data) == PageSize && bytes.Equal(data[:8], pageMagic) {
 		kind := binary.LittleEndian.Uint16(data[16:])
 		versionImage = kind == pageVersions
 	}
@@ -49,7 +49,7 @@ func encodeRecord(r logRecord) []byte {
 		if len(packed) < len(data) {
 			data, codec = packed, 2
 		}
-	} else if len(data) >= 256 {
+	} else if r.Delta == 0 && len(data) >= 256 {
 		var dst bytes.Buffer
 		writer := logCompressors.Get().(*flate.Writer)
 		writer.Reset(&dst)
@@ -68,6 +68,7 @@ func encodeRecord(r logRecord) []byte {
 	binary.LittleEndian.PutUint32(b[16:], uint32(len(data)))
 	binary.LittleEndian.PutUint32(b[20:], uint32(len(r.Key)))
 	b[24] = r.Kind
+	b[26] = r.Delta
 	if codec != 0 {
 		b[25] = codec
 		binary.LittleEndian.PutUint32(b[28:], uint32(len(r.Data)))
@@ -92,8 +93,8 @@ func decodeRecord(b []byte) (logRecord, error) {
 	if n > len(b)-logHeaderSize || k > len(b)-logHeaderSize-n {
 		return r, ErrCorrupt
 	}
-	r.Kind = b[24]
-	if r.Kind < logBegin || r.Kind > logReclaim || b[25] > 2 {
+	r.Kind, r.Delta = b[24], b[26]
+	if r.Kind < logBegin || r.Kind > logReclaim || b[25] > 2 || b[27] != 0 || (r.Delta != 0 && b[25] != 0) {
 		return r, ErrCorrupt
 	}
 	v := []*uint64{&r.Page, &r.Tx, &r.Prev, &r.UndoNext, &r.Before, &r.After, &r.LSN}
@@ -121,6 +122,11 @@ func decodeRecord(b []byte) (logRecord, error) {
 		}
 	}
 	r.Key = bytes.Clone(b[logHeaderSize+n : logHeaderSize+n+k])
+	if r.Delta != 0 {
+		if _, _, err := readPageDelta(r); err != nil {
+			return r, err
+		}
+	}
 	return r, nil
 }
 

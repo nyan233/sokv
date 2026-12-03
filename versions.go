@@ -169,7 +169,13 @@ func (t *blinkTree) writeSmallVersion(tx uint64, record []byte) (uint64, error) 
 		slots[slot] = record
 	}
 	p.payload = packVersions(slots)
-	if _, err = t.pool.logPage(f, p, logRecord{Kind: logSystem}); err != nil {
+	r := logRecord{Kind: logSystem}
+	if !fresh {
+		r.Delta = deltaVersionSlot
+		r.Data = binary.LittleEndian.AppendUint16(nil, uint16(slot))
+		r.Data = append(r.Data, record...)
+	}
+	if _, err = t.pool.logPage(f, p, r); err != nil {
 		return 0, err
 	}
 	s.remember(p)

@@ -446,7 +446,18 @@ func (db *DB) recover() error {
 		if r.Kind == logSystem || r.Kind == logUpdate || r.Kind == logCLR {
 			delete(free, r.Page)
 			if _, ok := dirty[r.Page]; !ok {
-				dirty[r.Page] = r.LSN
+				base := r.LSN
+				if r.Delta != 0 {
+					record, err := db.wal.record(r.LSN)
+					if err != nil {
+						return err
+					}
+					base, _, err = readPageDelta(record)
+					if err != nil {
+						return err
+					}
+				}
+				dirty[r.Page] = base
 			}
 		}
 		if r.Tx == 0 {
@@ -473,7 +484,10 @@ func (db *DB) recover() error {
 	}
 	// Redo repeats history, including losers and compensation log records.
 	var redo uint64
-	for _, lsn := range dirty {
+	for page, lsn := range dirty {
+		if e = validatePageBase(records, page, lsn); e != nil {
+			return e
+		}
 		if redo == 0 || lsn < redo {
 			redo = lsn
 		}
@@ -490,34 +504,9 @@ func (db *DB) recover() error {
 		if e != nil {
 			return e
 		}
-		if len(r.Data) != PageSize {
-			return ErrCorrupt
-		}
-		pg, e := decodePage(r.Data, r.Page)
-		if e != nil || pg.lsn != r.LSN {
-			return ErrCorrupt
-		}
-		f, e := db.pool.pin(r.Page, false)
-		if errors.Is(e, errMissingPage) || errors.Is(e, ErrCorrupt) {
-			f, e = db.pool.pin(r.Page, true)
-		}
-		if e != nil {
+		if e = db.pool.redoPage(r, records); e != nil {
 			return e
 		}
-		f.mu.Lock()
-		old := f.decoded.Load()
-		if old == nil || old.lsn < r.LSN {
-			copy(f.data, r.Data)
-			f.decoded.Store(pg)
-			db.pool.resident.Store(f.id, f)
-			if !f.dirty.Load() {
-				f.recLSN = r.LSN
-				db.pool.dirtyCount.Add(1)
-			}
-			f.dirty.Store(true)
-		}
-		f.mu.Unlock()
-		db.pool.unpin(f)
 	}
 	if len(records) == 0 {
 		if size != 0 {

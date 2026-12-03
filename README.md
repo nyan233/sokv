@@ -69,7 +69,7 @@ func main() {
 
 Apple M1 Pro / macOS，20,000 条约 1 KiB 记录，预热后每轮 500,000 次读取；sokv 基线为 `d535a77`。这是热数据集的历史测量，不代表当前版本或 Linux NVMe 的性能上限。[完整读写结果、版本及测试条件](docs/ycsb-kv-results.md) · [复现方法](benchmarks/ycsb/README.md)。
 
-SQL 二进制存储的独立对比见 [SQL 性能报告](docs/sql-storage-results.md)。
+写入、恢复时间和日志空间的前后对比见 [增量 WAL 性能报告](docs/wal-delta-results.md)。SQL 二进制存储的独立对比见 [SQL 性能报告](docs/sql-storage-results.md)。
 
 ## 接下来
 

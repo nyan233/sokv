@@ -1,4 +1,14 @@
-# Validation record — v05
+# Validation record
+
+## Incremental WAL and recovery — v06 (2026-12-03)
+
+Leaf key/head changes and packed-version appends now use physiological deltas after the first full image of each dirty epoch. Flush, fuzzy checkpoint and WAL recycling preserve that full-image anchor until a successful unchanged data writeback; recovery checks the exact predecessor and resulting whole-page CRC. Splits, allocation, large values and vacuum freezing/cleanup retain full-image logging. Logical undo and CLR undoNextLSN are unchanged. The incompatible v06 format explicitly rejects v05.
+
+The final no-cgo research suite passed (engine 10.103 s, direct I/O 0.556 s, SQL 2.057 s); the full research race suite passed (engine 15.351 s, direct I/O 1.576 s, SQL 4.403 s), along with vet and the YCSB binding tests (0.878 s). Linux amd64/arm64, Windows amd64 and Darwin amd64 research-tagged tests cross-compiled for every root-module package. Only Darwin arm64 ran natively.
+
+New checks cover operation/header corruption, slot reuse, bases across dirty epochs and concurrent writeback, checkpoint redo with missing/torn/intermediate pages and a 16-page cache, partial CLR undo and repeated reopen, missing-base rejection, restoring recLSN after an intermediate recovery flush, and v05 rejection. A subprocess exits after publishing a recycled WAL bank and tearing both kinds of dirty data pages; recovery succeeds and later cleaning permits base reclamation. No physical power-cut test was performed.
+
+Five paired performance rounds and a longer single-Put diagnostic are in [incremental WAL results](wal-delta-results.md), with all 100 observations in [the sample CSV](wal-delta-samples.csv). The 1024-row footprint falls from 4,536 to 400 WAL bytes/row; batch writes and recovery improve, while single-Put commits and dirty eviction have no established speedup. Raw logs, binaries, commands and fixtures remain under `/private/tmp/sokv-delta-wal-t25m2azk` and the fixture paths recorded there. No files were deleted or system settings changed.
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Validation commands use an isolated build cache, readonly modules and disabled VCS stamping. Dependency changes are recorded with each update.
 

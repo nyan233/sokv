@@ -1,0 +1,269 @@
+{
+  "date": "2026-12-03",
+  "baseline_commit": "2dc2188c7e74c35f6ba240ec04d00bfd6b246757",
+  "candidate_branch": "codex/delta-wal",
+  "artifact_directory": "/private/tmp/sokv-delta-wal-t25m2azk",
+  "go_version": "go version go1.25.0 darwin/arm64",
+  "os": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0.1\nBuildVersion:\t\t26A434\n",
+  "cpu": "Apple M1 Pro",
+  "memory_bytes": "34359738368",
+  "env": {
+    "CGO_ENABLED": "0",
+    "GOCACHE": "/private/tmp/sokv-go-cache",
+    "GOFLAGS": "-mod=readonly -buildvcs=false",
+    "GOMAXPROCS": 8
+  },
+  "rounds": 5,
+  "notes": [
+    "Main suite alternates baseline/candidate order by round; long-single diagnostic alternates in the opposite order.",
+    "No timed runs overlap other tests, compilation or profiles. Fixtures and binaries retained.",
+    "Baseline adds only the shared recovery benchmark through go -overlay; baseline worktree remains unchanged.",
+    "Fingerprints cover production and benchmark sources; final correctness tests were compiled again after an additional recovery invariant test.",
+    "Local Darwin native execution only; configured QD 256 is capped at 16 per Darwin worker. No Linux NVMe measurements or physical power cuts."
+  ],
+  "binary_sha256": {
+    "baseline": "c0733bbf0c643bd9c4afc10253521aad7e94922671973b2921be5c5dbbb429a2",
+    "candidate": "c89373d5f88c0e1b7733e63c292ae6f5600b762537f1665dd6e3770f7c01c777"
+  },
+  "candidate_source_sha256": {
+    "api.go": "e28be1ed7cbf600174945ad8a6528f8c6088f96048949cd7e4a199a2a2eb4976",
+    "blink.go": "5932de6cc87e1ee2bd5de830462a8e16d614f89ca6a98e757f5f6bf1652140b1",
+    "buffer.go": "ce7f3654c1a1f7eb90d39a29fa57828d83db7e114e0ab8e99b77230bbea5f38a",
+    "codec.go": "3f4cc0fb4ed8ecff5e79543a37af90a61f9986183bd423f7ed3db7df0fa2a45d",
+    "engine.go": "04e753a4b91f8748c3b6a5b2680812ed66676af8c1406acc182ec1b8bea55cce",
+    "epochs.go": "050d41f634052dae6e9668b718c7d55da83aa3990310b14cdb147d3b01691405",
+    "go.mod": "5b105e525dbc415d50c279d015f5d60f52bb2b1b6012cb44413da4d4874a8d0f",
+    "go.sum": "42d098fdf80d443e4c6530c69d0a7922016b1815601de4e73538b363609e6778",
+    "io_scaling_test.go": "0cee01d87f1aca3d52a7a060d9900523dddb4a3fe0908778dedba06beacb8482",
+    "locking.go": "231075e8c1356f3ea56f287496e10ec74d4a5a9a2fcdd59fb365801551680da1",
+    "nvme_pipeline_test.go": "d083121f2982a17f44cef9d0c8877801eafcc716213b93d7e912fe50af6e4ea3",
+    "nvme_research_test.go": "4209b181f4818494c55525b15f5922a38f57c510271044891d179ab91226dee5",
+    "optimistic.go": "7681eccd3e8c358e67afe72b24bb7914de2cfbd563a5c3504d5023f050b86c77",
+    "pages.go": "07a0c999394f47a2dcd890147061a04da4b4527f7c65323f6089604ead408d12",
+    "transactions.go": "d297e902a8fb8c2596c6220ba8fc3853891ecc90c84f3a75026f812a71d48777",
+    "vacuum.go": "b76db782405b9d3ecc44cca8ede4cd4c936382fcb44cd127e574b5d6c404ce60",
+    "versions.go": "701e85cf5789a4eae24e81d3a7bc4e474ac288ebc4902bf3ba46fee4c83337c0",
+    "wal.go": "3ce2a2e0b43db2d1b7e0aad23e22d1c3d24c586de710285c8af6f6ebd846fe7f",
+    "wal_blocks.go": "9728eaf264bf60489a951fc49cf77ec7a2ea278f78e10c9ba949b90b85e76808",
+    "wal_delta.go": "97e09406f72ce42154c8731f1882cc04ff064f5e94225fbfbb3cb92ed040efe2",
+    "wal_files.go": "6dc6ecdecba135cb74b9faf384b6ec32aedea0419d4205ab393465f87b8647d3",
+    "wal_parallel_benchmark_test.go": "4f6507f95516f6867196f67b7ec0c1b0e590a7cbc70184f423075359727c1fda",
+    "wal_recovery_benchmark_test.go": "352f087f6365e2697bcd7640c2151ed4e17763230acbbc9e29e5a4eb6a5df491",
+    "wal_recycle.go": "b69afc651a12fda4dd97faf07b4a019bfff60bd1033ed3752eb61c8e2a048681",
+    "wal_sparse.go": "5b0c5d143ae3f7a0dc6cd75cc65fd2243c573167c68d12d5bafe252267ae93ff"
+  },
+  "benchmark_matrix": {
+    "footprint": [
+      "-test.run=^$",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.timeout=5m",
+      "-test.benchmem",
+      "-test.run=^TestResearchSmallRecordFootprint$",
+      "-test.v"
+    ],
+    "small": [
+      "-test.run=^$",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.timeout=5m",
+      "-test.benchmem",
+      "-test.bench=^BenchmarkResearchSmallRecordWrites$",
+      "-test.benchtime=8192x"
+    ],
+    "kv4k": [
+      "-test.run=^$",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.timeout=5m",
+      "-test.benchmem",
+      "-test.bench=^BenchmarkIOScalingKVWrite$/^workers=4$/^qd=256$",
+      "-test.benchtime=4096x"
+    ],
+    "single": [
+      "-test.run=^$",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.timeout=5m",
+      "-test.benchmem",
+      "-test.bench=^BenchmarkWALDisjointLeaves$/^writers=(8|32)$/^batch=1$",
+      "-test.benchtime=4096x"
+    ],
+    "batch": [
+      "-test.run=^$",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.timeout=5m",
+      "-test.benchmem",
+      "-test.bench=^BenchmarkWALDisjointLeaves$/^writers=(8|32)$/^batch=32$",
+      "-test.benchtime=1024x"
+    ],
+    "pressure": [
+      "-test.run=^$",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.timeout=5m",
+      "-test.benchmem",
+      "-test.bench=^BenchmarkResearchDirtyEviction$",
+      "-test.benchtime=4096x"
+    ],
+    "recovery": [
+      "-test.run=^$",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.timeout=5m",
+      "-test.benchmem",
+      "-test.bench=^BenchmarkWALRecovery$",
+      "-test.benchtime=1x"
+    ],
+    "long-single": [
+      "-test.run=^$",
+      "-test.bench=^BenchmarkWALDisjointLeaves$/^writers=32$/^batch=1$",
+      "-test.benchtime=32768x",
+      "-test.count=1",
+      "-test.cpu=8",
+      "-test.benchmem",
+      "-test.timeout=5m"
+    ]
+  },
+  "run_manifests": {
+    "runs.json": {
+      "path": "/private/tmp/sokv-delta-wal-t25m2azk/runs.json",
+      "sha256": "3907d689240e5ef497bf13684d8fd3f113891c36ad5c73abf6f3ece0384482c7"
+    },
+    "long-single-runs.json": {
+      "path": "/private/tmp/sokv-delta-wal-t25m2azk/long-single-runs.json",
+      "sha256": "d0ec662de1c8892301bde55d7345aa052956dfe122c892182471c9b3cecf309e"
+    }
+  },
+  "invocations": 80,
+  "all_exit_codes_zero": true,
+  "validation": {
+    "nocgo": "ok  \tgithub.com/nyan233/sokv\t10.103s\n?   \tgithub.com/nyan233/sokv/example\t[no test files]\n?   \tgithub.com/nyan233/sokv/example/kv\t[no test files]\nok  \tgithub.com/nyan233/sokv/internal/directio\t0.556s\nok  \tgithub.com/nyan233/sokv/sql\t2.057s\n",
+    "race": "ok  \tgithub.com/nyan233/sokv\t15.351s\n?   \tgithub.com/nyan233/sokv/example\t[no test files]\n?   \tgithub.com/nyan233/sokv/example/kv\t[no test files]\nok  \tgithub.com/nyan233/sokv/internal/directio\t1.576s\nok  \tgithub.com/nyan233/sokv/sql\t4.403s\n",
+    "vet": "",
+    "ycsb": "ok  \tgithub.com/nyan233/sokv/benchmarks/ycsb/bindings\t0.878s\n?   \tgithub.com/nyan233/sokv/benchmarks/ycsb/cmd/ycsb-kv\t[no test files]\n"
+  },
+  "cross_compile": [
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "package": ".",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "package": "./internal/directio",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "package": "./sql",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "package": "./example",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "amd64",
+      "package": "./example/kv",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "arm64",
+      "package": ".",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "arm64",
+      "package": "./internal/directio",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "arm64",
+      "package": "./sql",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "arm64",
+      "package": "./example",
+      "exit_code": 0
+    },
+    {
+      "os": "linux",
+      "arch": "arm64",
+      "package": "./example/kv",
+      "exit_code": 0
+    },
+    {
+      "os": "windows",
+      "arch": "amd64",
+      "package": ".",
+      "exit_code": 0
+    },
+    {
+      "os": "windows",
+      "arch": "amd64",
+      "package": "./internal/directio",
+      "exit_code": 0
+    },
+    {
+      "os": "windows",
+      "arch": "amd64",
+      "package": "./sql",
+      "exit_code": 0
+    },
+    {
+      "os": "windows",
+      "arch": "amd64",
+      "package": "./example",
+      "exit_code": 0
+    },
+    {
+      "os": "windows",
+      "arch": "amd64",
+      "package": "./example/kv",
+      "exit_code": 0
+    },
+    {
+      "os": "darwin",
+      "arch": "amd64",
+      "package": ".",
+      "exit_code": 0
+    },
+    {
+      "os": "darwin",
+      "arch": "amd64",
+      "package": "./internal/directio",
+      "exit_code": 0
+    },
+    {
+      "os": "darwin",
+      "arch": "amd64",
+      "package": "./sql",
+      "exit_code": 0
+    },
+    {
+      "os": "darwin",
+      "arch": "amd64",
+      "package": "./example",
+      "exit_code": 0
+    },
+    {
+      "os": "darwin",
+      "arch": "amd64",
+      "package": "./example/kv",
+      "exit_code": 0
+    }
+  ]
+}

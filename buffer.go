@@ -1,6 +1,7 @@
 package sokv
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -20,7 +21,7 @@ type frame struct {
 	pins       int
 	referenced atomic.Bool
 	dirty      atomic.Bool
-	recLSN     uint64
+	recLSN     uint64 // full-image anchor for this dirty epoch, protected by mu
 	loading    chan struct{}
 	loadErr    error
 }
@@ -365,14 +366,34 @@ func (p *bufferPool) dirtyTable() map[uint64]uint64 {
 	return out
 }
 func (p *bufferPool) logPage(f *frame, pg *diskPage, r logRecord) (uint64, error) {
+	// A successful, unchanged flush ends an epoch. Its first subsequent write
+	// must log a full image, even if a previous epoch's base remains in WAL.
+	old := f.decoded.Load()
+	if !f.dirty.Load() || old == nil {
+		r.Delta = 0
+	}
+	size := PageSize
+	if r.Delta != 0 {
+		if f.recLSN == 0 || old.lsn < f.recLSN {
+			return 0, ErrCorrupt
+		}
+		size = deltaHeaderSize + len(r.Data)
+	}
 	var b []byte
-	lsn, err := p.wal.append(logHeaderSize+PageSize+len(r.Key), func(lsn uint64) (logRecord, error) {
+	lsn, err := p.wal.append(logHeaderSize+size+len(r.Key), func(lsn uint64) (logRecord, error) {
 		pg.lsn = lsn
 		var err error
 		b, err = encodePage(pg)
+		if err != nil {
+			return r, err
+		}
 		r.Page = pg.id
-		r.Data = b
-		return r, err
+		if r.Delta == 0 {
+			r.Data = b
+		} else {
+			r.Data = encodePageDelta(f.recLSN, old.lsn, binary.LittleEndian.Uint32(b[8:]), r.Data)
+		}
+		return r, nil
 	})
 	if err != nil {
 		return 0, fmt.Errorf("log page %d: %w", pg.id, err)

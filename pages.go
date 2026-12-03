@@ -22,7 +22,7 @@ const (
 	pageVersions // stable slots containing multiple small MVCC versions
 )
 
-var pageMagic = []byte("SOKVPG05")
+var pageMagic = []byte("SOKVPG06")
 var checksumTable = crc32.MakeTable(crc32.Castagnoli)
 var ErrCorrupt = errors.New("sokv: corrupt storage")
 var errMissingPage = errors.New("sokv: missing page")
