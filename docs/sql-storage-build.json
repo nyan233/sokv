@@ -1,0 +1,46 @@
+{
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "machine": "arm64",
+  "cpu": 8,
+  "rounds": 5,
+  "operations": 256,
+  "codec_time": "200ms",
+  "harness_sha256": "5794a68c16352610d5a262584a71333dd711a0a5d31b9b439e31b011f1106512",
+  "go_version": "go version go1.25.0 darwin/arm64",
+  "variants": {
+    "json": {
+      "root": "/private/tmp/sokv-sql-json-baseline",
+      "head": "3dc6e39748914b0154d2b2a55ddc10b2c846f5d3",
+      "status": "?? sql/storage_benchmark_test.go\n",
+      "sql_source_sha256": {
+        "driver.go": "52e59bfe16a1074122b70fc942a51d3f108d98651ab04026cff1e10b688cf2da",
+        "execute.go": "1ac3de47328848edbb08fae66234aefc45710020059945fb2049406dc6b3738d",
+        "expression.go": "9833f7f7bd13af40b9c123c2890d89f5994b98095f89a3390eb2172750900221",
+        "opcode.go": "9b2d4cb8a7cf64d37fa05b2dd3262fc87c7c09e1706a465647ef9fbb03a80f69",
+        "parser.go": "675dbdeea2e6593e54c3c84c5f4f211c0124ff83721b1c4ff3e01a0f25754f26",
+        "parser_test.go": "413ca3a1f552f7077ef3713eb8778ba37616e0bbe647247aba9056a8cbb55cee",
+        "sql_test.go": "b339cb10ec370488547dcbdf7f120ecf9376ffa02c570ad4ff127032a5bb0135",
+        "storage.go": "024df8ae2c95ef5438efa2adb0420db80dcb9b47dc1e2572d1e21880496faec7",
+        "storage_benchmark_test.go": "5794a68c16352610d5a262584a71333dd711a0a5d31b9b439e31b011f1106512"
+      }
+    },
+    "binary": {
+      "root": "/private/tmp/sokv-sql-layer",
+      "head": "3dc6e39748914b0154d2b2a55ddc10b2c846f5d3",
+      "status": " M sql/execute.go\n M sql/sql_test.go\n M sql/storage.go\n?? benchmarks/sql-storage/\n?? sql/codec.go\n?? sql/codec_test.go\n?? sql/storage_benchmark_test.go\n",
+      "sql_source_sha256": {
+        "codec.go": "712ee67d2c798399ab1c2d39896c9d2b7ce78f0d60983191ecfc64c6e7cf1481",
+        "codec_test.go": "e461a3bb508b679148e4a948dbbb9a2adf816a549ea651e79391369273b7ad18",
+        "driver.go": "52e59bfe16a1074122b70fc942a51d3f108d98651ab04026cff1e10b688cf2da",
+        "execute.go": "8d355fae018b341d8e3d040ac7caf33ecf09efdce95bd94e931c1efc42453205",
+        "expression.go": "9833f7f7bd13af40b9c123c2890d89f5994b98095f89a3390eb2172750900221",
+        "opcode.go": "9b2d4cb8a7cf64d37fa05b2dd3262fc87c7c09e1706a465647ef9fbb03a80f69",
+        "parser.go": "675dbdeea2e6593e54c3c84c5f4f211c0124ff83721b1c4ff3e01a0f25754f26",
+        "parser_test.go": "413ca3a1f552f7077ef3713eb8778ba37616e0bbe647247aba9056a8cbb55cee",
+        "sql_test.go": "33b7c62b432a3f388c5288879b5a1ac72b72bece35111cd5c62f85982eeae549",
+        "storage.go": "32fbfa67904826068aeed1146f3b6c367bcfd371532ca99e44841ff0571045bf",
+        "storage_benchmark_test.go": "5794a68c16352610d5a262584a71333dd711a0a5d31b9b439e31b011f1106512"
+      }
+    }
+  }
+}

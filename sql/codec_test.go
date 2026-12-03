@@ -1,0 +1,229 @@
+package sql
+
+import (
+	"bytes"
+	"database/sql/driver"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"math"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/nyan233/sokv"
+)
+
+func codecSchema() *schema {
+	return &schema{Version: sqlStorageVersion, Primary: 0, Columns: []column{
+		{Name: "id", Kind: "INTEGER", NotNull: true},
+		{Name: "text", Kind: "TEXT"},
+		{Name: "real", Kind: "REAL"},
+		{Name: "boolean", Kind: "BOOLEAN"},
+		{Name: "blob", Kind: "BLOB"},
+	}}
+}
+func codecMust(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBinaryRowRoundTripAndOwnership(t *testing.T) {
+	s := codecSchema()
+	for _, row := range [][]driver.Value{
+		{int64(math.MinInt64), "中文\x00\n\"\\", math.Copysign(0, -1), true, []byte{0, 255, 1}},
+		{int64(math.MaxInt64), "", math.MaxFloat64, false, []byte{}},
+		{int64(0), nil, nil, nil, nil},
+		{int64(1), "positive", math.SmallestNonzeroFloat64, true, bytes.Repeat([]byte{1, 2, 255}, 5000)},
+	} {
+		encoded, err := encodeRow(s, slices.Clone(row))
+		codecMust(t, err)
+		got, err := decodeRow(s, encoded)
+		codecMust(t, err)
+		if !reflect.DeepEqual(got, row) {
+			t.Fatalf("got %#v, want %#v", got, row)
+		}
+		if v, ok := row[2].(float64); ok && math.Float64bits(got[2].(float64)) != math.Float64bits(v) {
+			t.Fatal("REAL bit pattern changed")
+		}
+		clear(encoded)
+		if !reflect.DeepEqual(got, row) {
+			t.Fatal("decoded values alias the input record")
+		}
+		if blob, ok := got[4].([]byte); ok && len(blob) > 0 {
+			blob[0] ^= 0xff
+			if bytes.Equal(blob, row[4].([]byte)) {
+				t.Fatal("BLOB aliases original input")
+			}
+		}
+	}
+	// Explicit NULL and empty BLOB remain distinct even when defaults are used.
+	row := []driver.Value{int64(1), nil, nil, nil, []byte(nil)}
+	encoded, err := encodeRow(s, row)
+	codecMust(t, err)
+	got, err := decodeRow(s, encoded)
+	codecMust(t, err)
+	if got[4] != nil {
+		t.Fatalf("nil BLOB should normalize to NULL: %#v", got[4])
+	}
+}
+
+func TestBinaryRowGoldenAndNullBitmap(t *testing.T) {
+	s := &schema{Version: sqlStorageVersion, Primary: 0, Columns: []column{{Name: "id", Kind: "INTEGER", NotNull: true}, {Name: "name", Kind: "TEXT"}, {Name: "blob", Kind: "BLOB"}}}
+	encoded, err := encodeRow(s, []driver.Value{int64(-2), nil, []byte{0, 255}})
+	codecMust(t, err)
+	if got := hex.EncodeToString(encoded); got != "534b5202030002feffffffffffffff0200000000ff" {
+		t.Fatalf("format changed: %s", got)
+	}
+	wide := &schema{Version: sqlStorageVersion, Primary: 0, Columns: make([]column, 256)}
+	values := make([]driver.Value, 256)
+	for i := range wide.Columns {
+		wide.Columns[i] = column{Kind: "INTEGER"}
+		if i%3 == 0 {
+			values[i] = int64(i)
+		}
+	}
+	encoded, err = encodeRow(wide, values)
+	codecMust(t, err)
+	got, err := decodeRow(wide, encoded)
+	codecMust(t, err)
+	if !reflect.DeepEqual(got, values) {
+		t.Fatal("NULL bitmap crossed byte/256-column boundary incorrectly")
+	}
+}
+
+func TestBinarySchemaDefaults(t *testing.T) {
+	s := codecSchema()
+	s.Columns[1].HasDefault = true
+	s.Columns[1].Default = nil
+	s.Columns[2].HasDefault = true
+	s.Columns[2].Default = math.Copysign(0, -1)
+	s.Columns[3].HasDefault = true
+	s.Columns[3].Default = false
+	s.Columns[4].HasDefault = true
+	s.Columns[4].Default = []byte{}
+	encoded, err := encodeSchema(s)
+	codecMust(t, err)
+	decoded, err := decodeSchema(encoded)
+	codecMust(t, err)
+	if !reflect.DeepEqual(decoded, s) {
+		t.Fatalf("schema round trip: %#v", decoded)
+	}
+	if decoded.Columns[0].HasDefault || !decoded.Columns[1].HasDefault || decoded.Columns[1].Default != nil {
+		t.Fatal("absent default and DEFAULT NULL confused")
+	}
+	if !math.Signbit(decoded.Columns[2].Default.(float64)) {
+		t.Fatal("default negative zero lost")
+	}
+	clear(encoded)
+	if !reflect.DeepEqual(decoded, s) {
+		t.Fatal("decoded schema aliases input")
+	}
+	bad := *s
+	bad.Columns = slices.Clone(s.Columns)
+	bad.Columns[0].HasDefault = true
+	if _, err := encodeSchema(&bad); !errors.Is(err, ErrConstraint) {
+		t.Fatalf("NOT NULL DEFAULT NULL: %v", err)
+	}
+	bad.Columns = slices.Clone(s.Columns)
+	bad.Columns[1].Name = "id"
+	if _, err := encodeSchema(&bad); !errors.Is(err, ErrConstraint) {
+		t.Fatalf("duplicate columns: %v", err)
+	}
+}
+
+func TestBinaryDecoderRejectsMalformedRecords(t *testing.T) {
+	s := codecSchema()
+	row, err := encodeRow(s, []driver.Value{int64(7), "text", 1.25, true, []byte{1, 2}})
+	codecMust(t, err)
+	catalog, err := encodeSchema(s)
+	codecMust(t, err)
+	for i := range len(row) {
+		if _, err := decodeRow(s, row[:i]); !errors.Is(err, sokv.ErrCorrupt) {
+			t.Fatalf("row prefix %d: %v", i, err)
+		}
+	}
+	for i := range len(catalog) {
+		if _, err := decodeSchema(catalog[:i]); !errors.Is(err, sokv.ErrCorrupt) {
+			t.Fatalf("schema prefix %d: %v", i, err)
+		}
+	}
+	for _, data := range [][]byte{append(bytes.Clone(row), 0), func() []byte { b := bytes.Clone(row); b[6] |= 0x80; return b }(), func() []byte { b := bytes.Clone(row); b[6] |= 1; return b }(), func() []byte { b := bytes.Clone(row); binary.LittleEndian.PutUint32(b[15:], math.MaxUint32); return b }(), func() []byte { b := bytes.Clone(row); b[19] = 255; return b }(), func() []byte {
+		b := bytes.Clone(row)
+		binary.LittleEndian.PutUint64(b[23:], math.Float64bits(math.Inf(1)))
+		return b
+	}(), func() []byte { b := bytes.Clone(row); b[31] = 2; return b }()} {
+		if _, err := decodeRow(s, data); !errors.Is(err, sokv.ErrCorrupt) {
+			t.Fatalf("accepted bad row %x: %v", data, err)
+		}
+	}
+	for _, data := range [][]byte{append(bytes.Clone(catalog), 0), func() []byte { b := bytes.Clone(catalog); b[6] = 255; return b }(), func() []byte { b := bytes.Clone(catalog); b[8] = 255; return b }(), func() []byte { b := bytes.Clone(catalog); b[11] = 0xff; return b }(), func() []byte { b := bytes.Clone(catalog); b[12] = 0x80; return b }()} {
+		if _, err := decodeSchema(data); !errors.Is(err, sokv.ErrCorrupt) {
+			t.Fatalf("accepted bad schema %x: %v", data, err)
+		}
+	}
+	if _, err := decodeSchema([]byte(`{"Version":1,"Columns":[],"Primary":0}`)); !errors.Is(err, ErrStorageFormat) {
+		t.Fatal(err)
+	}
+	if _, err := decodeRow(s, []byte(`[7,"text",1.25,true,"AQI="]`)); !errors.Is(err, ErrStorageFormat) {
+		t.Fatal(err)
+	}
+	unknown := bytes.Clone(row)
+	unknown[3] = 99
+	if _, err := decodeRow(s, unknown); !errors.Is(err, ErrStorageFormat) {
+		t.Fatal(err)
+	}
+}
+
+func TestBinaryRowSizeLimit(t *testing.T) {
+	s := &schema{Version: sqlStorageVersion, Primary: 0, Columns: []column{{Name: "id", Kind: "INTEGER", NotNull: true}, {Name: "blob", Kind: "BLOB"}}}
+	blob := make([]byte, sokv.MaxValueSize-19)
+	blob[len(blob)-1] = 255
+	data, err := encodeRow(s, []driver.Value{int64(1), blob})
+	codecMust(t, err)
+	if len(data) != sokv.MaxValueSize {
+		t.Fatal(len(data))
+	}
+	decoded, err := decodeRow(s, data)
+	codecMust(t, err)
+	if !bytes.Equal(decoded[1].([]byte), blob) {
+		t.Fatal("maximum BLOB round trip")
+	}
+	if _, err := encodeRow(s, []driver.Value{int64(1), append(blob, 0)}); !errors.Is(err, ErrConstraint) {
+		t.Fatal(err)
+	}
+	if _, err := encodeRow(s, nil); !errors.Is(err, ErrConstraint) {
+		t.Fatal(err)
+	}
+}
+
+func FuzzBinaryStorage(f *testing.F) {
+	s := codecSchema()
+	row, _ := encodeRow(s, []driver.Value{int64(math.MinInt64), "测试", 0.5, true, []byte{0, 255}})
+	catalog, _ := encodeSchema(s)
+	f.Add(row)
+	f.Add(catalog)
+	f.Add([]byte("SKR\x02"))
+	f.Add([]byte("SKS\x02"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 65536 {
+			return
+		}
+		if row, err := decodeRow(s, data); err == nil {
+			encoded, err := encodeRow(s, row)
+			codecMust(t, err)
+			if !bytes.Equal(encoded, data) {
+				t.Fatal("noncanonical row accepted")
+			}
+		}
+		if schema, err := decodeSchema(data); err == nil {
+			encoded, err := encodeSchema(schema)
+			codecMust(t, err)
+			if !bytes.Equal(encoded, data) {
+				t.Fatal("noncanonical schema accepted")
+			}
+		}
+	})
+}
