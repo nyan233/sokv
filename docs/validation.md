@@ -1,6 +1,20 @@
 # Validation record — v05
 
-Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Commands use an isolated build cache, readonly modules and disabled VCS stamping. No dependency download was required.
+Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Validation commands use an isolated build cache, readonly modules and disabled VCS stamping. Dependency changes are recorded with each update.
+
+## PingCAP AST compiler and opcode VM — 2026-12-03
+
+Replaced the SQL package's handwritten lexer/Pratt parser with the standalone PingCAP parser module pinned to `v0.0.0-20251126154744-e4e814fdc0af` (TiDB v8.5.4, module Go requirement 1.22). Parser dependencies were downloaded; no TiDB database execution/type-system module is imported. The root Go language/toolchain declarations remain unchanged. The nested YCSB module's errors/atomic/text versions and sums were reconciled with Go's module version selection.
+
+The compiler checks the AST's supported statements, options, constraints and expressions before generating immutable relational opcodes and scalar stack programs. Prepared executions use a fresh VM and the transaction's visible schema; no PingCAP AST escapes into the executor. Parameter numbers follow source offsets, including MySQL's `LIMIT offset, count` syntax. The public Connector API, table-level write protocol, MVCC and storage encoding are unchanged. Identifier case preservation, reserved-word quoting and DEFAULT syntax differences are listed in [sql/README.md](../sql/README.md); this is a syntax frontend replacement, not a MySQL compatibility claim.
+
+New public-interface tests cover parameter order across projection/filter/LIMIT, COUNT-before-LIMIT, prepared program reuse with changed arguments and after DROP/recreate with a new schema, backticks/ANSI quotes, literal backslashes, case-distinct table names, and rejection of unsupported AST semantics before any mutation. Rejection cases include UPDATE/DELETE LIMIT and ordering, multi-table operations, locking SELECT, INSERT IGNORE/REPLACE/ON DUPLICATE KEY/SELECT, CTEs, joins, SELECT INTO, index hints, unsupported aggregates and constraints, generated columns, unsigned types and collation clauses.
+
+Fuzzing found the upstream lightweight literal driver's intentional panic on oversized decimals. Recovery is restricted to the external parser call and converts that failure to a SQL error; the compiler and VM remain outside the recovery scope. The triggering input is retained in `sql/testdata/fuzz/FuzzParser/82218f87f5293a90`. A public SQL transaction regression verifies that such input rolls back earlier writes, and overflowing integer tokens promoted by the upstream lexer to decimal are rejected rather than silently converted to REAL. The final 15-second, two-worker fuzz run passed after 63,560 executions; this is bounded smoke coverage.
+
+Final `CGO_ENABLED=0 go test -tags research -count=1 -timeout=3m ./...` passed (engine 13.159 s, direct I/O 0.320 s, SQL 2.958 s). The full research-tagged race suite passed with cgo enabled for the race tool (engine 20.957 s, direct I/O 1.336 s, SQL 5.258 s); `go vet -tags research ./...` passed. YCSB binding tests passed with cgo disabled (0.887 s). Existing transaction, rollback, concurrency, reopen and SQL crash/repeated-recovery tests all ran with the new compiler/VM.
+
+All root package tests cross-compiled with cgo disabled for Darwin arm64/amd64, Linux arm64/amd64 and Windows amd64. Artifacts and logs remain in `/private/tmp/sokv-sql-opcode-validation-r_by7wzd`. Only Darwin arm64 was executed. No SQL throughput or speedup claim is made. Work remains on `/private/tmp/sokv-sql-layer`, branch `codex/sql-layer`; main and its pre-existing local changes are untouched, and no repository/test files were deleted.
 
 ## SQL driver — 2026-12-03
 

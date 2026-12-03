@@ -536,6 +536,183 @@ func TestConcurrentPoolAndPreparedReads(t *testing.T) {
 	}
 }
 
+func TestCompilerParameterOrderAndPlanReuse(t *testing.T) {
+	db, _, _ := open(t)
+	exec(t, db, `CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)`)
+	insert, err := db.Prepare(`INSERT INTO t VALUES (?, ?), (?, ?), (?, ?)`)
+	must(t, err)
+	defer insert.Close()
+	_, err = insert.Exec(1, 30, 2, 10, 3, 20)
+	must(t, err)
+	// AST Limit.Count precedes Offset, but the text spells OFFSET first here.
+	query, err := db.Prepare(`SELECT n + ? AS result FROM t WHERE id > ? ORDER BY n LIMIT ?, ?`)
+	must(t, err)
+	defer query.Close()
+	for _, tt := range []struct{ add, minimum, offset, limit, want int }{
+		{100, 0, 1, 1, 120}, {200, 1, 0, 1, 210}, {300, 0, 2, 1, 330},
+	} {
+		var n int
+		must(t, query.QueryRow(tt.add, tt.minimum, tt.offset, tt.limit).Scan(&n))
+		if n != tt.want {
+			t.Fatalf("parameter order or plan reuse: %d, want %d", n, tt.want)
+		}
+	}
+	exec(t, db, `UPDATE t SET n = n + ? WHERE id = ?`, 5, 2)
+	var n int64
+	must(t, db.QueryRow(`SELECT n FROM t WHERE id = 2`).Scan(&n))
+	if n != 15 {
+		t.Fatal(n)
+	}
+	must(t, db.QueryRow(`SELECT COUNT(*) FROM t WHERE n > ? LIMIT ?, ?`, 15, 0, 1).Scan(&n))
+	if n != 2 {
+		t.Fatalf("COUNT must precede LIMIT: %d", n)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM t LIMIT ?, ?`, 1, 1).Scan(&n); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+
+	prepared, err := db.Prepare(`SELECT * FROM t ORDER BY id`)
+	must(t, err)
+	defer prepared.Close()
+	exec(t, db, `DROP TABLE t`)
+	exec(t, db, `CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, active BOOLEAN)`)
+	exec(t, db, `INSERT INTO t VALUES (7, 'new schema', TRUE)`)
+	rows, err := prepared.Query()
+	must(t, err)
+	defer rows.Close()
+	cols, err := rows.Columns()
+	must(t, err)
+	if !reflect.DeepEqual(cols, []string{"id", "name", "active"}) {
+		t.Fatalf("stale prepared schema: %v", cols)
+	}
+	if !rows.Next() {
+		t.Fatal("missing recreated row")
+	}
+	var id int64
+	var name string
+	var active bool
+	must(t, rows.Scan(&id, &name, &active))
+	if id != 7 || name != "new schema" || !active {
+		t.Fatalf("%d %s %v", id, name, active)
+	}
+	if _, err := db.Exec(`CREATE TABLE defaults (id INTEGER PRIMARY KEY, n INTEGER DEFAULT (? + 2))`, 5); !errors.Is(err, sokvsql.ErrSyntax) {
+		t.Fatal(err)
+	}
+}
+
+func TestCompilerRejectsUnsupportedASTBeforeMutation(t *testing.T) {
+	db, _, _ := open(t)
+	exec(t, db, `CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)`)
+	exec(t, db, `INSERT INTO t VALUES (1, 10), (2, 20)`)
+	for _, q := range []string{
+		`DELETE FROM t LIMIT 1`, `DELETE FROM t ORDER BY id`, `DELETE QUICK FROM t`,
+		`DELETE FROM t WHERE id = 1 RETURNING id`, `DELETE t FROM t`,
+		`UPDATE t SET n = 99 LIMIT 1`, `UPDATE IGNORE t SET n = 99`, `UPDATE t SET n = 99 ORDER BY id`,
+		`UPDATE t AS x SET n = 99`, `UPDATE t, t AS x SET t.n = 99`,
+		`INSERT IGNORE INTO t VALUES (1, 99)`, `REPLACE INTO t VALUES (1, 99)`,
+		`INSERT INTO t VALUES (1, 99) ON DUPLICATE KEY UPDATE n = 99`, `INSERT INTO t SELECT 3, 30`,
+		`DROP TABLE t, missing`, `CREATE TABLE copy LIKE t`, `CREATE TABLE copy AS SELECT * FROM t`,
+		`CREATE TEMPORARY TABLE tmp (id INTEGER PRIMARY KEY)`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER UNIQUE)`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER CHECK(n > 0))`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER REFERENCES t(id))`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY AUTO_INCREMENT)`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER GENERATED ALWAYS AS (id + 1))`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER, UNIQUE(n))`,
+		`CREATE TABLE extra (id INTEGER, n INTEGER, PRIMARY KEY(id, n))`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY) ENGINE=InnoDB`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n TEXT COLLATE utf8mb4_general_ci)`,
+		`CREATE TABLE extra (id INTEGER UNSIGNED PRIMARY KEY)`,
+	} {
+		t.Run(q, func(t *testing.T) {
+			if _, err := db.Exec(q); err == nil {
+				t.Fatalf("silently accepted: %s", q)
+			}
+		})
+	}
+	for _, q := range []string{
+		`SELECT * FROM t FOR UPDATE`, `SELECT * FROM t LOCK IN SHARE MODE`,
+		`SELECT DISTINCT n FROM t`, `SELECT n, COUNT(*) FROM t GROUP BY n`,
+		`SELECT * FROM t WHERE id IN (1, 2)`, `SELECT CASE WHEN TRUE THEN 1 ELSE 2 END`,
+		`SELECT * FROM t UNION SELECT * FROM t`, `WITH x AS (SELECT * FROM t) SELECT * FROM x`,
+		`SELECT * FROM t INTO OUTFILE 'unexpected-output'`, `SELECT COUNT(id) FROM t`,
+		`SELECT COUNT(DISTINCT 1) FROM t`, `SELECT SUM(n) FROM t`,
+		`SELECT * FROM t ORDER BY 1`, `SELECT * FROM t USE INDEX (PRIMARY)`,
+		`SELECT * FROM t WHERE n COLLATE utf8mb4_general_ci = 'a'`,
+		`SELECT _latin1'abc'`, `SELECT @@version`, `SELECT @user_variable`,
+		`SELECT GET_LOCK('lock', 1)`, `SELECT * FROM t JOIN t AS x ON t.id = x.id`,
+	} {
+		t.Run(q, func(t *testing.T) {
+			rows, err := db.Query(q)
+			if rows != nil {
+				_ = rows.Close()
+			}
+			if err == nil {
+				t.Fatalf("silently accepted: %s", q)
+			}
+		})
+	}
+	if count(t, db, "t") != 2 {
+		t.Fatal("unsupported AST mutated rows")
+	}
+	var n int64
+	must(t, db.QueryRow(`SELECT n FROM t WHERE id = 1`).Scan(&n))
+	if n != 10 {
+		t.Fatal("unsupported UPDATE was executed")
+	}
+	if err := db.QueryRow(`SELECT * FROM extra`).Scan(&n); !errors.Is(err, sokvsql.ErrTableNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestPingCAPNamesLiteralsAndComments(t *testing.T) {
+	db, _, _ := open(t)
+	exec(t, db, "CREATE TABLE `MiX` (`Key` INTEGER PRIMARY KEY, `Value` TEXT)")
+	exec(t, db, `INSERT INTO "MiX" VALUES (1, 'C:\tmp\file')`)
+	var value string
+	must(t, db.QueryRow("SELECT `Value` FROM `MiX` WHERE `Key` = 1").Scan(&value))
+	if value != `C:\tmp\file` {
+		t.Fatal(value)
+	}
+	must(t, db.QueryRow(`SELECT Value FROM MiX WHERE "Key" = 1`).Scan(&value))
+	if err := db.QueryRow(`SELECT * FROM mix`).Scan(new(any)); !errors.Is(err, sokvsql.ErrTableNotFound) {
+		t.Fatal(err)
+	}
+	var n int64
+	must(t, db.QueryRow("# MySQL comment\nSELECT COUNT(1) AS total FROM `MiX`").Scan(&n))
+	if n != 1 {
+		t.Fatal(n)
+	}
+	// The two names differ only in case, but occupy distinct persisted keys.
+	exec(t, db, `CREATE TABLE mix (id INTEGER PRIMARY KEY)`)
+	if count(t, db, "mix") != 0 || count(t, db, "MiX") != 1 {
+		t.Fatal("case-sensitive names aliased")
+	}
+}
+
+func TestOversizedParserLiteralsAbortTransaction(t *testing.T) {
+	db, _, _ := open(t)
+	exec(t, db, `CREATE TABLE t (id INTEGER PRIMARY KEY)`)
+	for _, literal := range []string{strings.Repeat("9", 256), "184467440737095516160000"} {
+		tx := begin(t, db, nil)
+		exec(t, tx, `INSERT INTO t VALUES (1)`)
+		if err := tx.QueryRow("SELECT " + literal).Scan(new(any)); err == nil {
+			t.Fatal("oversized INTEGER accepted")
+		}
+		if err := tx.Commit(); !errors.Is(err, sokvsql.ErrTxAborted) {
+			t.Fatal(err)
+		}
+		if count(t, db, "t") != 0 {
+			t.Fatal("parse failure did not roll back earlier writes")
+		}
+	}
+	var large float64
+	must(t, db.QueryRow(`SELECT 1e200`).Scan(&large))
+	if large != 1e200 {
+		t.Fatal(large)
+	}
+}
+
 func TestSQLCrashRecovery(t *testing.T) {
 	const marker = "SOKV_SQL_CRASH_DIR"
 	config := func(dir string) sokv.Config {

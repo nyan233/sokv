@@ -94,7 +94,7 @@ func (c *connection) PrepareContext(ctx context.Context, query string) (driver.S
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	st, err := parse(query)
+	st, err := compileSQL(query)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func (c *connection) Ping(ctx context.Context) error {
 	return tx.Close()
 }
 
-func bind(st *statement, values []driver.NamedValue) ([]driver.Value, error) {
+func bind(st *program, values []driver.NamedValue) ([]driver.Value, error) {
 	if len(values) != st.params {
 		return nil, fmt.Errorf("%w: expected %d parameters, got %d", ErrConstraint, st.params, len(values))
 	}
@@ -186,7 +186,7 @@ func bind(st *statement, values []driver.NamedValue) ([]driver.Value, error) {
 
 // run owns the connection throughout a statement. Materialized query results do
 // not retain a KV transaction in autocommit mode, even if callers abandon Rows.
-func (c *connection) run(ctx context.Context, query string, st *statement, values []driver.NamedValue, wantRows bool) (int64, *queryResult, error) {
+func (c *connection) run(ctx context.Context, query string, st *program, values []driver.NamedValue, wantRows bool) (int64, *queryResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.check(); err != nil {
@@ -203,7 +203,7 @@ func (c *connection) run(ctx context.Context, query string, st *statement, value
 	}
 	var err error
 	if st == nil {
-		st, err = parse(query)
+		st, err = compileSQL(query)
 		if err != nil {
 			return fail(err)
 		}
@@ -226,13 +226,7 @@ func (c *connection) run(ctx context.Context, query string, st *statement, value
 	}
 	stop := context.AfterFunc(ctx, s.cancel)
 	defer stop()
-	var affected int64
-	var result *queryResult
-	if wantRows {
-		result, err = queryStatement(ctx, s.raw, st, args)
-	} else {
-		affected, err = execStatement(ctx, s.raw, st, args)
-	}
+	affected, result, err := execute(ctx, s.raw, st, args, wantRows)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		err = errors.Join(ctxErr, err)
 	}
@@ -301,7 +295,7 @@ func (t *transaction) Rollback() error { return t.finish(false) }
 
 type prepared struct {
 	conn   *connection
-	stmt   *statement
+	stmt   *program
 	closed atomic.Bool
 }
 

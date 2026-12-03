@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Exercise the parser and scalar evaluator without filesystem setup. Valid
-// scalar ASTs must either evaluate or return an error, never panic on input.
+// Exercise the upstream parser, AST compiler and scalar VM without filesystem
+// setup. Compiled scalar programs must evaluate or return an error, never panic.
 func FuzzParser(f *testing.F) {
 	for _, query := range []string{
 		`SELECT 1 + 2 * 3`, `SELECT -9223372036854775808 / -1`,
@@ -14,6 +14,8 @@ func FuzzParser(f *testing.F) {
 		`CREATE TABLE t (id INTEGER PRIMARY KEY, b BLOB)`,
 		`INSERT INTO t VALUES (1, 'it''s fine'), (2, NULL)`,
 		`SELECT 1 eof; DELETE FROM t`, `SELECT 1 'and' 2`, `SELECT (((`,
+		"SELECT `col` + ? FROM `t` ORDER BY `col` LIMIT ?, ?",
+		`SELECT COUNT(*) FROM t LIMIT ?, ?`, `DELETE FROM t LIMIT 1`,
 	} {
 		f.Add(query)
 	}
@@ -21,13 +23,13 @@ func FuzzParser(f *testing.F) {
 		if len(query) > 65536 {
 			return
 		}
-		st, err := parse(query)
+		st, err := compileSQL(query)
 		if err != nil {
 			return
 		}
 		args := make([]driver.Value, st.params)
 		check := func(x *expression) {
-			if x != nil && validateExpr(x, &schema{}, 0) == nil {
+			if x != nil && validateExpr(x, &schema{}) == nil {
 				_, _ = (evaluation{args: args}).eval(x)
 			}
 		}

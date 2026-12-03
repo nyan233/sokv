@@ -40,7 +40,7 @@ Linux 的数据文件、两个 WAL bank 和控制文件均以 `O_DIRECT | O_SYNC
 
 ## 使用
 
-需要 SQL 时可使用独立的 [`sokv/sql`](sql/README.md) 包：通过 `database/sql.OpenDB(sokvsql.NewConnector(kv))` 接入标准连接池、预编译语句和事务，支持基础 CREATE/DROP TABLE、INSERT/SELECT/UPDATE/DELETE。SQL 初版采用表级写保护和 Begin 快照；范围查询目前全表扫描并在内存中物化结果，具体语法与并发边界见包文档。
+需要 SQL 时可使用独立的 [`sokv/sql`](sql/README.md) 包：通过 `database/sql.OpenDB(sokvsql.NewConnector(kv))` 接入标准连接池、预编译语句和事务，支持基础 CREATE/DROP TABLE、INSERT/SELECT/UPDATE/DELETE。PingCAP parser 生成 AST，本包编译为 opcode 并通过 VM 操作 sokv。SQL 初版采用表级写保护和 Begin 快照；范围查询目前全表扫描并在内存中物化结果，具体语法、标识符规则与并发边界见包文档。
 
 ```go
 package main

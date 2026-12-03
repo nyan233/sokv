@@ -1,508 +1,614 @@
 package sql
 
 import (
+	"cmp"
+	"database/sql/driver"
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/pingcap/tidb/pkg/parser"
+	"github.com/pingcap/tidb/pkg/parser/ast"
+	"github.com/pingcap/tidb/pkg/parser/mysql"
+	pcop "github.com/pingcap/tidb/pkg/parser/opcode"
+	literal "github.com/pingcap/tidb/pkg/parser/test_driver"
+	"github.com/pingcap/tidb/pkg/parser/types"
 )
 
-type token struct {
-	kind, text string
-	pos        int
-	quoted     bool
-}
-
-func lex(query string) ([]token, error) {
-	if len(query) > 4<<20 || !utf8.ValidString(query) {
-		return nil, fmt.Errorf("%w: SQL must be valid UTF-8 and at most 4 MiB; use parameters for large values", ErrSyntax)
-	}
-	var out []token
-	for i := 0; i < len(query); {
-		start, c := i, query[i]
-		if strings.ContainsRune(" \t\r\n", rune(c)) {
-			i++
-			continue
-		}
-		if strings.HasPrefix(query[i:], "--") {
-			for i < len(query) && query[i] != '\n' {
-				i++
-			}
-			continue
-		}
-		if strings.HasPrefix(query[i:], "/*") {
-			end := strings.Index(query[i+2:], "*/")
-			if end < 0 {
-				return nil, fmt.Errorf("%w: unterminated comment at byte %d", ErrSyntax, i)
-			}
-			i += end + 4
-			continue
-		}
-		if c == '\'' || c == '"' {
-			i++
-			var b strings.Builder
-			closed := false
-			for i < len(query) {
-				if query[i] == c {
-					i++
-					if i < len(query) && query[i] == c {
-						b.WriteByte(c)
-						i++
-						continue
-					}
-					closed = true
-					break
-				}
-				b.WriteByte(query[i])
-				i++
-			}
-			if !closed {
-				return nil, fmt.Errorf("%w: unterminated quoted text at byte %d", ErrSyntax, start)
-			}
-			kind := "string"
-			if c == '"' {
-				kind = "ident"
-			}
-			out = append(out, token{kind, b.String(), start, c == '"'})
-		} else if identStart(c) {
-			i++
-			for i < len(query) && (identStart(query[i]) || digit(query[i])) {
-				i++
-			}
-			out = append(out, token{"ident", strings.ToLower(query[start:i]), start, false})
-		} else if digit(c) || (c == '.' && i+1 < len(query) && digit(query[i+1])) {
-			for i < len(query) && digit(query[i]) {
-				i++
-			}
-			if i < len(query) && query[i] == '.' {
-				i++
-				for i < len(query) && digit(query[i]) {
-					i++
-				}
-			}
-			if i < len(query) && (query[i] == 'e' || query[i] == 'E') {
-				i++
-				if i < len(query) && (query[i] == '+' || query[i] == '-') {
-					i++
-				}
-				for i < len(query) && digit(query[i]) {
-					i++
-				}
-			}
-			out = append(out, token{"number", query[start:i], start, false})
-		} else {
-			i++
-			op := query[start:i]
-			if i < len(query) && (op == "<" || op == ">" || op == "!") && (query[i] == '=' || (op == "<" && query[i] == '>')) {
-				i++
-				op = query[start:i]
-			}
-			if !strings.ContainsRune("(),;?=<>!+-*/", rune(c)) || op == "!" {
-				return nil, fmt.Errorf("%w: unexpected character at byte %d", ErrSyntax, start)
-			}
-			out = append(out, token{op, op, start, false})
-		}
-		if len(out) > 100000 {
-			return nil, fmt.Errorf("%w: too many SQL tokens", ErrSyntax)
-		}
-	}
-	return append(out, token{kind: "eof", pos: len(query)}), nil
-}
-func digit(c byte) bool      { return c >= '0' && c <= '9' }
-func identStart(c byte) bool { return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
-
-type expression struct {
-	op, text    string
-	value       any
-	param       int
-	left, right *expression
-}
-type definition struct {
-	column  column
-	primary bool
-	def     *expression
-}
-type projection struct {
-	expr  *expression
-	alias string
-}
-type assignment struct {
-	name string
-	expr *expression
-}
-type ordering struct {
-	name string
-	desc bool
-}
-type statement struct {
-	kind, table   string
-	conditional   bool
-	definitions   []definition
-	primary       string
-	columns       []string
-	values        [][]*expression
-	set           []assignment
-	selects       []projection
-	where         *expression
-	order         []ordering
-	limit, offset *expression
-	params        int
-}
-type parser struct {
-	tokens            []token
-	at, params, depth int
-	err               error
-}
-
-func (p *parser) peek() token { return p.tokens[min(p.at, len(p.tokens)-1)] }
-func (p *parser) next() token {
-	t := p.peek()
-	if t.kind != "eof" {
-		p.at++
-	}
-	return t
-}
-func (p *parser) take(s string) bool {
-	t := p.peek()
-	if !t.quoted && (t.kind == s || t.kind == "ident" && t.text == s) {
-		p.next()
-		return true
-	}
-	return false
-}
-func (p *parser) fail(message string) {
-	if p.err == nil {
-		p.err = fmt.Errorf("%w at byte %d: %s", ErrSyntax, p.peek().pos, message)
-	}
-}
-func (p *parser) need(s string) {
-	if !p.take(s) {
-		p.fail("expected " + s)
-	}
-}
 func validName(s string) bool {
 	return len(s) > 0 && len(s) <= 63 && !strings.ContainsRune(s, 0) && utf8.ValidString(s)
 }
-func (p *parser) name() string {
-	t := p.next()
-	if t.kind != "ident" || !validName(t.text) {
-		p.fail("expected identifier (1..63 bytes)")
-		return ""
+func unsupported(feature string) error { return fmt.Errorf("%w: %s", ErrUnsupported, feature) }
+
+// compileSQL is the only entry into PingCAP. Its AST is consumed here and never
+// escapes into the VM or prepared statement. Parser instances are not shared.
+func compileSQL(query string) (*program, error) {
+	if len(query) > 4<<20 || !utf8.ValidString(query) {
+		return nil, fmt.Errorf("%w: SQL must be valid UTF-8 and at most 4 MiB", ErrSyntax)
 	}
-	return t.text
-}
-func (p *parser) names() []string {
-	var names []string
-	for p.err == nil {
-		names = append(names, p.name())
-		if !p.take(",") {
-			break
-		}
-	}
-	return names
-}
-func parse(query string) (*statement, error) {
-	tokens, err := lex(query)
+	nodes, err := parseAST(query)
 	if err != nil {
 		return nil, err
 	}
-	p := &parser{tokens: tokens}
-	s := new(statement)
-	switch {
-	case p.take("create"):
-		s.kind = "create"
-		p.need("table")
-		if p.take("if") {
-			p.need("not")
-			p.need("exists")
-			s.conditional = true
-		}
-		s.table = p.name()
-		p.need("(")
-		for p.err == nil {
-			if p.take("primary") {
-				p.need("key")
-				p.need("(")
-				if s.primary != "" {
-					p.fail("multiple primary keys")
-				}
-				s.primary = p.name()
-				p.need(")")
-			} else {
-				d := definition{column: column{Name: p.name()}}
-				switch p.name() {
-				case "int", "integer", "bigint":
-					d.column.Kind = "INTEGER"
-				case "real", "float", "double":
-					d.column.Kind = "REAL"
-				case "text":
-					d.column.Kind = "TEXT"
-				case "blob":
-					d.column.Kind = "BLOB"
-				case "bool", "boolean":
-					d.column.Kind = "BOOLEAN"
-				default:
-					p.fail("supported types: INTEGER, REAL, TEXT, BLOB, BOOLEAN")
-				}
-				nullSeen := false
-				for p.err == nil {
-					if p.take("primary") {
-						p.need("key")
-						if d.primary {
-							p.fail("duplicate PRIMARY KEY")
-						}
-						d.primary = true
-					} else if p.take("not") {
-						p.need("null")
-						if nullSeen {
-							p.fail("duplicate null constraint")
-						}
-						nullSeen = true
-						d.column.NotNull = true
-					} else if p.take("null") {
-						if nullSeen {
-							p.fail("duplicate null constraint")
-						}
-						nullSeen = true
-					} else if p.take("default") {
-						if d.def != nil {
-							p.fail("duplicate DEFAULT")
-						}
-						d.def = p.expr(5)
-					} else {
-						break
-					}
-				}
-				s.definitions = append(s.definitions, d)
-				if len(s.definitions) > 256 {
-					p.fail("at most 256 columns")
-				}
-			}
-			if !p.take(",") {
-				break
-			}
-		}
-		p.need(")")
-	case p.take("drop"):
-		s.kind = "drop"
-		p.need("table")
-		if p.take("if") {
-			p.need("exists")
-			s.conditional = true
-		}
-		s.table = p.name()
-	case p.take("insert"):
-		s.kind = "insert"
-		p.need("into")
-		s.table = p.name()
-		if p.take("(") {
-			s.columns = p.names()
-			p.need(")")
-		}
-		p.need("values")
-		for p.err == nil {
-			p.need("(")
-			var row []*expression
-			for p.err == nil {
-				row = append(row, p.expr(1))
-				if !p.take(",") {
-					break
-				}
-			}
-			p.need(")")
-			s.values = append(s.values, row)
-			if !p.take(",") {
-				break
-			}
-		}
-	case p.take("update"):
-		s.kind = "update"
-		s.table = p.name()
-		p.need("set")
-		for p.err == nil {
-			a := assignment{name: p.name()}
-			p.need("=")
-			a.expr = p.expr(1)
-			s.set = append(s.set, a)
-			if !p.take(",") {
-				break
-			}
-		}
-		if p.take("where") {
-			s.where = p.expr(1)
-		}
-	case p.take("delete"):
-		s.kind = "delete"
-		p.need("from")
-		s.table = p.name()
-		if p.take("where") {
-			s.where = p.expr(1)
-		}
-	case p.take("select"):
-		s.kind = "select"
-		for p.err == nil {
-			var x *expression
-			if p.take("*") {
-				x = &expression{op: "star"}
-			} else {
-				x = p.expr(1)
-			}
-			item := projection{expr: x}
-			if p.take("as") {
-				item.alias = p.name()
-			}
-			s.selects = append(s.selects, item)
-			if !p.take(",") {
-				break
-			}
-		}
-		if p.take("from") {
-			s.table = p.name()
-		}
-		if p.take("where") {
-			s.where = p.expr(1)
-		}
-		if p.take("order") {
-			p.need("by")
-			for p.err == nil {
-				o := ordering{name: p.name()}
-				if p.take("desc") {
-					o.desc = true
-				} else {
-					p.take("asc")
-				}
-				s.order = append(s.order, o)
-				if !p.take(",") {
-					break
-				}
-			}
-		}
-		if p.take("limit") {
-			s.limit = p.expr(5)
-			if p.take("offset") {
-				s.offset = p.expr(5)
-			}
-		}
-	default:
-		p.fail("expected CREATE TABLE, DROP TABLE, INSERT, SELECT, UPDATE or DELETE")
+	if len(nodes) != 1 {
+		return nil, fmt.Errorf("%w: exactly one statement is required", ErrSyntax)
 	}
-	p.take(";")
-	if p.peek().kind != "eof" {
-		p.fail("expected end of statement")
+	guard := new(astGuard)
+	nodes[0].Accept(guard)
+	if guard.err != nil {
+		return nil, guard.err
 	}
-	s.params = p.params
-	if p.err != nil {
-		return nil, p.err
+	slices.SortFunc(guard.params, func(a, b *literal.ParamMarkerExpr) int { return cmp.Compare(a.Offset, b.Offset) })
+	c := &compiler{params: make(map[ast.ParamMarkerExpr]int)}
+	for i, param := range guard.params {
+		c.params[param] = i
 	}
-	return s, nil
+	out := &program{params: len(guard.params)}
+	if err := c.statement(nodes[0], out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
-func precedence(t token) int {
-	if t.quoted || t.kind == "string" || t.kind == "number" {
-		return 0
-	}
-	s := t.text
-	switch s {
-	case "or":
-		return 1
-	case "and":
-		return 2
-	case "=", "!=", "<>", "<", "<=", ">", ">=", "is":
-		return 4
-	case "+", "-":
-		return 5
-	case "*", "/":
-		return 6
-	}
-	return 0
-}
-func (p *parser) expr(minimum int) *expression {
-	p.depth++
-	defer func() { p.depth-- }()
-	if p.depth > 64 {
-		p.fail("expression nesting exceeds 64")
-		return &expression{op: "literal"}
-	}
-	t := p.next()
-	x := &expression{op: "literal"}
-	switch {
-	case t.kind == "number":
-		x.value = p.number(t.text)
-	case t.kind == "string":
-		x.value = t.text
-	case t.kind == "?":
-		x.op = "param"
-		x.param = p.params
-		p.params++
-	case t.kind == "(":
-		x = p.expr(1)
-		p.need(")")
-	case t.kind == "+" || t.kind == "-":
-		if p.peek().kind == "number" {
-			x.value = p.number(t.text + p.next().text)
-		} else {
-			x = &expression{op: "unary" + t.text, left: p.expr(7)}
+// The upstream lightweight literal driver deliberately panics for decimals that
+// exceed its capacity. Treat third-party parse failures as input errors before
+// any DB work. The compiler and VM are deliberately outside this recovery scope.
+func parseAST(query string) (nodes []ast.StmtNode, err error) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			nodes = nil
+			err = fmt.Errorf("%w: upstream parser rejected input: %v", ErrSyntax, failure)
 		}
-	case t.kind == "ident":
-		if !t.quoted {
-			switch t.text {
-			case "null":
-				x.value = nil
-			case "true":
-				x.value = true
-			case "false":
-				x.value = false
-			case "not":
-				x = &expression{op: "not", left: p.expr(3)}
-			case "count":
-				if p.take("(") {
-					p.need("*")
-					p.need(")")
-					x.op = "count"
-				} else {
-					x = &expression{op: "column", text: t.text}
-				}
-			default:
-				x = &expression{op: "column", text: t.text}
-			}
+	}()
+	p := parser.New()
+	p.SetSQLMode(mysql.ModeANSIQuotes | mysql.ModeNoBackslashEscapes)
+	var warnings []error
+	nodes, warnings, err = p.ParseSQL(query)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSyntax, err)
+	}
+	if len(warnings) > 0 {
+		return nil, unsupported(fmt.Sprintf("parser warning: %v", warnings[0]))
+	}
+	return nodes, nil
+}
+
+type astGuard struct {
+	nodes, depth int
+	params       []*literal.ParamMarkerExpr
+	err          error
+}
+
+func (g *astGuard) Enter(n ast.Node) (ast.Node, bool) {
+	g.nodes++
+	g.depth++
+	if g.nodes > 100000 || g.depth > 64 {
+		g.err = fmt.Errorf("%w: AST exceeds 100000 nodes or 64 nesting levels", ErrSyntax)
+	}
+	if p, ok := n.(ast.ParamMarkerExpr); ok {
+		marker, ok := p.(*literal.ParamMarkerExpr)
+		if !ok {
+			g.err = unsupported("foreign PingCAP literal driver")
 		} else {
-			x = &expression{op: "column", text: t.text}
+			g.params = append(g.params, marker)
+		}
+	}
+	return n, g.err != nil
+}
+func (g *astGuard) Leave(n ast.Node) (ast.Node, bool) { g.depth--; return n, g.err == nil }
+
+type compiler struct{ params map[ast.ParamMarkerExpr]int }
+
+func name(s string) (string, error) {
+	if !validName(s) {
+		return "", fmt.Errorf("%w: identifier must contain 1..63 UTF-8 bytes without NUL", ErrSyntax)
+	}
+	return strings.Clone(s), nil
+}
+func columnName(n *ast.ColumnName) (string, error) {
+	if n == nil || n.Schema.O != "" || n.Table.O != "" {
+		return "", unsupported("qualified column names")
+	}
+	return name(n.Name.O)
+}
+func tableName(n *ast.TableName) (string, error) {
+	if n == nil || n.Schema.O != "" || len(n.IndexHints) > 0 || len(n.PartitionNames) > 0 || n.TableSample != nil || n.AsOf != nil || n.IsAlias {
+		return "", unsupported("qualified tables, table hints, partitions or temporal queries")
+	}
+	return name(n.Name.O)
+}
+func singleTable(ref *ast.TableRefsClause) (string, error) {
+	if ref == nil || ref.TableRefs == nil {
+		return "", unsupported("missing table")
+	}
+	j := ref.TableRefs
+	if j.Right != nil || j.On != nil || len(j.Using) > 0 || j.NaturalJoin || j.StraightJoin {
+		return "", unsupported("joins")
+	}
+	source, ok := j.Left.(*ast.TableSource)
+	if !ok || source.AsName.O != "" {
+		return "", unsupported("table aliases or derived tables")
+	}
+	table, ok := source.Source.(*ast.TableName)
+	if !ok {
+		return "", unsupported("derived tables")
+	}
+	return tableName(table)
+}
+
+func (c *compiler) statement(node ast.StmtNode, p *program) error {
+	var err error
+	switch n := node.(type) {
+	case *ast.CreateTableStmt:
+		if n.TemporaryKeyword != ast.TemporaryNone || n.OnCommitDelete || n.ReferTable != nil || len(n.Options) > 0 || n.Partition != nil || n.Select != nil || n.OnDuplicate != 0 {
+			return unsupported("CREATE TABLE options, LIKE or AS SELECT")
+		}
+		p.table, err = tableName(n.Table)
+		if err != nil {
+			return err
+		}
+		p.conditional = n.IfNotExists
+		if len(n.Cols) == 0 || len(n.Cols) > 256 {
+			return fmt.Errorf("%w: expected 1..256 columns", ErrConstraint)
+		}
+		primary := func(col string) error {
+			if p.primary != "" {
+				return fmt.Errorf("%w: multiple primary keys", ErrConstraint)
+			}
+			p.primary = col
+			return nil
+		}
+		for _, col := range n.Cols {
+			d := definition{}
+			d.column.Name, err = columnName(col.Name)
+			if err != nil {
+				return err
+			}
+			d.column.Kind, err = columnType(col.Tp)
+			if err != nil {
+				return err
+			}
+			seen := make(map[ast.ColumnOptionType]bool)
+			for _, opt := range col.Options {
+				if seen[opt.Tp] {
+					return fmt.Errorf("%w: duplicate column option", ErrConstraint)
+				}
+				seen[opt.Tp] = true
+				switch opt.Tp {
+				case ast.ColumnOptionPrimaryKey:
+					if opt.PrimaryKeyTp != 0 {
+						return unsupported("clustered primary key options")
+					}
+					if err = primary(d.column.Name); err != nil {
+						return err
+					}
+				case ast.ColumnOptionNotNull:
+					d.column.NotNull = true
+				case ast.ColumnOptionNull:
+				case ast.ColumnOptionDefaultValue:
+					d.def, err = c.expression(opt.Expr)
+					if err != nil {
+						return err
+					}
+				default:
+					return unsupported("column constraints/options other than PRIMARY KEY, NULL, NOT NULL and DEFAULT")
+				}
+			}
+			if seen[ast.ColumnOptionNull] && seen[ast.ColumnOptionNotNull] {
+				return fmt.Errorf("%w: conflicting NULL constraints", ErrConstraint)
+			}
+			p.definitions = append(p.definitions, d)
+		}
+		for _, con := range n.Constraints {
+			if con.Tp != ast.ConstraintPrimaryKey || len(con.Keys) != 1 || con.Option != nil || con.Refer != nil || con.Expr != nil || con.IfNotExists {
+				return unsupported("table constraints other than a single-column PRIMARY KEY")
+			}
+			key := con.Keys[0]
+			if key.Expr != nil || key.Length != types.UnspecifiedLength || key.Desc {
+				return unsupported("primary key expressions, prefixes or ordering")
+			}
+			col, err := columnName(key.Column)
+			if err != nil {
+				return err
+			}
+			if err = primary(col); err != nil {
+				return err
+			}
+		}
+		p.code = []opcode{opCreateTable}
+	case *ast.DropTableStmt:
+		if n.IsView || n.TemporaryKeyword != ast.TemporaryNone || len(n.Tables) != 1 {
+			return unsupported("DROP VIEW, temporary tables or multiple tables")
+		}
+		p.table, err = tableName(n.Tables[0])
+		if err != nil {
+			return err
+		}
+		p.conditional = n.IfExists
+		p.code = []opcode{opOpenWrite, opBind, opScan, opDelete, opDropTable}
+	case *ast.InsertStmt:
+		if n.IsReplace || n.IgnoreErr || n.Setlist || n.Priority != mysql.NoPriority || len(n.OnDuplicate) > 0 || n.Select != nil || len(n.TableHints) > 0 || len(n.PartitionNames) > 0 {
+			return unsupported("REPLACE, INSERT IGNORE/SET/SELECT, hints or ON DUPLICATE KEY")
+		}
+		p.table, err = singleTable(n.Table)
+		if err != nil {
+			return err
+		}
+		for _, col := range n.Columns {
+			v, err := columnName(col)
+			if err != nil {
+				return err
+			}
+			p.columns = append(p.columns, v)
+		}
+		if len(n.Lists) == 0 {
+			return unsupported("INSERT without VALUES")
+		}
+		for _, row := range n.Lists {
+			if len(row) == 0 {
+				return unsupported("empty VALUES tuples")
+			}
+			values := make([]*expression, len(row))
+			for i, x := range row {
+				values[i], err = c.expression(x)
+				if err != nil {
+					return err
+				}
+			}
+			p.values = append(p.values, values)
+		}
+		p.code = []opcode{opOpenWrite, opBind, opInsert}
+	case *ast.UpdateStmt:
+		if n.Order != nil || n.Limit != nil || n.Priority != mysql.NoPriority || n.IgnoreErr || n.MultipleTable || len(n.TableHints) > 0 || n.With != nil {
+			return unsupported("UPDATE ordering, limit, modifiers, multiple tables or CTE")
+		}
+		p.table, err = singleTable(n.TableRefs)
+		if err != nil {
+			return err
+		}
+		for _, a := range n.List {
+			col, err := columnName(a.Column)
+			if err != nil {
+				return err
+			}
+			x, err := c.expression(a.Expr)
+			if err != nil {
+				return err
+			}
+			p.set = append(p.set, assignment{col, x})
+		}
+		p.where, err = c.expression(n.Where)
+		if err != nil {
+			return err
+		}
+		p.code = []opcode{opOpenWrite, opBind, opScan, opFilter, opUpdate}
+	case *ast.DeleteStmt:
+		if n.Tables != nil || n.Order != nil || n.Limit != nil || n.Priority != mysql.NoPriority || n.IgnoreErr || n.Quick || n.IsMultiTable || n.BeforeFrom || len(n.TableHints) > 0 || n.With != nil {
+			return unsupported("DELETE ordering, limit, modifiers, multiple tables or CTE")
+		}
+		p.table, err = singleTable(n.TableRefs)
+		if err != nil {
+			return err
+		}
+		p.where, err = c.expression(n.Where)
+		if err != nil {
+			return err
+		}
+		p.code = []opcode{opOpenWrite, opBind, opScan, opFilter, opDelete}
+	case *ast.SelectStmt:
+		return c.selectStatement(n, p)
+	default:
+		return unsupported(fmt.Sprintf("statement %T", node))
+	}
+	return nil
+}
+
+func columnType(t *types.FieldType) (string, error) {
+	if t == nil {
+		return "", unsupported("column type")
+	}
+	if t.GetFlag() & ^mysql.BinaryFlag != 0 || t.GetDecimal() != types.UnspecifiedLength || len(t.GetElems()) > 0 {
+		return "", unsupported("type modifiers")
+	}
+	if t.GetType() == mysql.TypeTiny && t.GetFlen() == 1 && t.GetCharset() == "" {
+		return "BOOLEAN", nil
+	}
+	if t.GetFlen() != types.UnspecifiedLength {
+		return "", unsupported("type lengths/precision")
+	}
+	switch t.GetType() {
+	case mysql.TypeLong, mysql.TypeLonglong:
+		if t.GetCharset() == "" && t.GetFlag() == 0 {
+			return "INTEGER", nil
+		}
+	case mysql.TypeFloat, mysql.TypeDouble:
+		if t.GetCharset() == "" && t.GetFlag() == 0 {
+			return "REAL", nil
+		}
+	case mysql.TypeBlob:
+		if t.GetCharset() == "binary" && t.GetCollate() == "binary" && t.GetFlag() == mysql.BinaryFlag {
+			return "BLOB", nil
+		}
+		if t.GetCharset() == "" && t.GetCollate() == "" && t.GetFlag() == 0 {
+			return "TEXT", nil
+		}
+	}
+	return "", unsupported("column type or charset/collation; use INTEGER, REAL, TEXT, BOOLEAN or BLOB")
+}
+
+func (c *compiler) selectStatement(n *ast.SelectStmt, p *program) error {
+	if n.Kind != ast.SelectStmtKindSelect || n.Distinct || n.GroupBy != nil || n.Having != nil || len(n.WindowSpecs) > 0 || n.LockInfo != nil || len(n.TableHints) > 0 || n.SelectIntoOpt != nil || n.AfterSetOperator != nil || n.With != nil || n.AsViewSchema || len(n.Lists) > 0 {
+		return unsupported("SELECT aggregates/grouping, DISTINCT, windows, locking, hints, INTO, sets or CTE")
+	}
+	if o := n.SelectStmtOpts; o != nil {
+		if o.Distinct || o.SQLBigResult || o.SQLBufferResult || o.SQLSmallResult || o.CalcFoundRows || o.StraightJoin || o.Priority != mysql.NoPriority || len(o.TableHints) > 0 {
+			return unsupported("SELECT options")
+		}
+	}
+	p.query = true
+	var err error
+	if n.From != nil {
+		p.table, err = singleTable(n.From)
+		if err != nil {
+			return err
+		}
+		p.code = append(p.code, opOpenRead)
+	}
+	if n.Fields == nil || len(n.Fields.Fields) == 0 {
+		return unsupported("empty SELECT list")
+	}
+	aggregate := false
+	for _, field := range n.Fields.Fields {
+		proj := projection{}
+		if field.AsName.O != "" {
+			proj.alias, err = name(field.AsName.O)
+			if err != nil {
+				return err
+			}
+		}
+		if field.WildCard != nil {
+			if field.WildCard.Schema.O != "" || field.WildCard.Table.O != "" || p.table == "" || proj.alias != "" {
+				return unsupported("qualified wildcards or wildcard without table")
+			}
+			proj.kind = projectAll
+		} else if agg, ok := field.Expr.(*ast.AggregateFuncExpr); ok {
+			if len(n.Fields.Fields) != 1 || !strings.EqualFold(agg.F, "count") || agg.Distinct || agg.Order != nil || len(agg.Args) != 1 {
+				return unsupported("aggregates other than standalone COUNT(*)")
+			}
+			v, ok := agg.Args[0].(ast.ValueExpr)
+			if !ok {
+				return unsupported("COUNT arguments other than * or 1")
+			}
+			value, err := literalValue(v)
+			if err != nil {
+				return err
+			}
+			if value != int64(1) {
+				return unsupported("COUNT arguments other than * or 1")
+			}
+			proj.kind = projectCount
+			aggregate = true
+		} else {
+			proj.expr, err = c.expression(field.Expr)
+			if err != nil {
+				return err
+			}
+		}
+		p.selects = append(p.selects, proj)
+	}
+	p.where, err = c.expression(n.Where)
+	if err != nil {
+		return err
+	}
+	if n.OrderBy != nil {
+		if aggregate {
+			return unsupported("ORDER BY with COUNT(*)")
+		}
+		for _, item := range n.OrderBy.Items {
+			col, ok := item.Expr.(*ast.ColumnNameExpr)
+			// PingCAP's NullOrder means ASC/DESC was omitted, not NULLS FIRST/LAST.
+			if !ok {
+				return unsupported("ORDER BY expressions or positions")
+			}
+			colName, err := columnName(col.Name)
+			if err != nil {
+				return err
+			}
+			p.order = append(p.order, ordering{colName, item.Desc})
+		}
+	}
+	if n.Limit != nil {
+		p.limit, err = c.expression(n.Limit.Count)
+		if err != nil {
+			return err
+		}
+		p.offset, err = c.expression(n.Limit.Offset)
+		if err != nil {
+			return err
+		}
+	}
+	p.code = append(p.code, opBind)
+	if p.table != "" {
+		p.code = append(p.code, opScan)
+	} else {
+		p.code = append(p.code, opSingleton)
+	}
+	p.code = append(p.code, opFilter)
+	if aggregate {
+		p.code = append(p.code, opCount, opSlice, opProject)
+	} else {
+		if len(p.order) > 0 {
+			p.code = append(p.code, opSort)
+		}
+		p.code = append(p.code, opSlice, opProject)
+	}
+	return nil
+}
+
+func literalValue(n ast.ValueExpr) (driver.Value, error) {
+	value := n.GetValue()
+	if mysql.HasIsBooleanFlag(n.GetType().GetFlag()) {
+		v, ok := value.(int64)
+		if !ok {
+			return nil, unsupported("boolean literal representation")
+		}
+		return v != 0, nil
+	}
+	switch v := value.(type) {
+	case nil, int64, bool:
+		return v, nil
+	case uint64:
+		if v > math.MaxInt64 {
+			return nil, fmt.Errorf("%w: INTEGER literal outside int64 range", ErrConstraint)
+		}
+		return int64(v), nil
+	case string:
+		if n.GetType().GetFlag()&mysql.UnderScoreCharsetFlag != 0 {
+			return nil, unsupported("character set introducers")
+		}
+		return strings.Clone(v), nil
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, fmt.Errorf("%w: non-finite REAL literal", ErrConstraint)
+		}
+		return v, nil
+	case *literal.MyDecimal:
+		text := v.String()
+		// The lexer promotes integers above uint64 to decimal AST values. Do not
+		// silently reinterpret an overflowing INTEGER as an imprecise REAL.
+		if !strings.Contains(text, ".") {
+			if _, err := strconv.ParseInt(text, 10, 64); err != nil {
+				return nil, fmt.Errorf("%w: INTEGER literal outside int64 range", ErrConstraint)
+			}
+		}
+		f, err := strconv.ParseFloat(text, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, fmt.Errorf("%w: REAL literal overflow", ErrConstraint)
+		}
+		return f, nil
+	default:
+		return nil, unsupported(fmt.Sprintf("literal %T", value))
+	}
+}
+
+func (c *compiler) expression(n ast.ExprNode) (*expression, error) {
+	if n == nil {
+		return nil, nil
+	}
+	x := new(expression)
+	if err := c.emit(n, x); err != nil {
+		return nil, err
+	}
+	depth := 0
+	for _, in := range x.code {
+		if in.op <= pushColumn {
+			depth++
+		} else if in.op >= scalarAnd {
+			depth--
+		}
+		x.stack = max(x.stack, depth)
+	}
+	return x, nil
+}
+func (c *compiler) emit(n ast.ExprNode, x *expression) error {
+	var in scalarInstruction
+	switch n := n.(type) {
+	case ast.ParamMarkerExpr:
+		in.op = pushParameter
+		var ok bool
+		in.param, ok = c.params[n]
+		if !ok {
+			return unsupported("unbound parameter marker")
+		}
+	case ast.ValueExpr:
+		in.op = pushLiteral
+		v, err := literalValue(n)
+		if err != nil {
+			return err
+		}
+		in.value = v
+	case *ast.ColumnNameExpr:
+		in.op = pushColumn
+		v, err := columnName(n.Name)
+		if err != nil {
+			return err
+		}
+		in.name = v
+	case *ast.ParenthesesExpr:
+		return c.emit(n.Expr, x)
+	case *ast.IsNullExpr:
+		if err := c.emit(n.Expr, x); err != nil {
+			return err
+		}
+		in.op = scalarIsNull
+		if n.Not {
+			in.op = scalarIsNotNull
+		}
+	case *ast.UnaryOperationExpr:
+		switch n.Op {
+		case pcop.Plus:
+			in.op = scalarPositive
+		case pcop.Minus:
+			in.op = scalarNegative
+		case pcop.Not, pcop.Not2:
+			in.op = scalarNot
+		default:
+			return unsupported("unary operator")
+		}
+		// PingCAP represents the positive half of MinInt64 as uint64. Fold only
+		// this literal edge before validating the signed INTEGER value range.
+		if n.Op == pcop.Minus {
+			if v, ok := n.V.(ast.ValueExpr); ok {
+				if u, ok := v.GetValue().(uint64); ok && u == uint64(1)<<63 {
+					x.code = append(x.code, scalarInstruction{op: pushLiteral, value: int64(math.MinInt64)})
+					return nil
+				}
+			}
+		}
+		if err := c.emit(n.V, x); err != nil {
+			return err
+		}
+	case *ast.BinaryOperationExpr:
+		switch n.Op {
+		case pcop.LogicAnd:
+			in.op = scalarAnd
+		case pcop.LogicOr:
+			in.op = scalarOr
+		case pcop.EQ:
+			in.op = scalarEqual
+		case pcop.NE:
+			in.op = scalarNotEqual
+		case pcop.LT:
+			in.op = scalarLess
+		case pcop.LE:
+			in.op = scalarLessEqual
+		case pcop.GT:
+			in.op = scalarGreater
+		case pcop.GE:
+			in.op = scalarGreaterEqual
+		case pcop.Plus:
+			in.op = scalarAdd
+		case pcop.Minus:
+			in.op = scalarSubtract
+		case pcop.Mul:
+			in.op = scalarMultiply
+		case pcop.Div:
+			in.op = scalarDivide
+		default:
+			return unsupported("binary operator")
+		}
+		if err := c.emit(n.L, x); err != nil {
+			return err
+		}
+		if err := c.emit(n.R, x); err != nil {
+			return err
 		}
 	default:
-		p.fail("expected expression")
+		return unsupported(fmt.Sprintf("expression %T", n))
 	}
-	for p.err == nil {
-		op := p.peek()
-		level := precedence(op)
-		if level < minimum || level == 0 {
-			break
-		}
-		p.next()
-		if op.text == "is" {
-			neg := p.take("not")
-			p.need("null")
-			name := "isnull"
-			if neg {
-				name = "notnull"
-			}
-			x = &expression{op: name, left: x}
-		} else {
-			x = &expression{op: op.text, left: x, right: p.expr(level + 1)}
-		}
-	}
-	return x
-}
-func (p *parser) number(s string) any {
-	if strings.ContainsAny(s, ".eE") {
-		v, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			p.fail("invalid REAL literal")
-		}
-		return v
-	}
-	v, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		p.fail("INTEGER literal outside int64 range")
-	}
-	return v
+	x.code = append(x.code, in)
+	return nil
 }

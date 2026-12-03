@@ -12,7 +12,7 @@ import (
 	"github.com/nyan233/sokv"
 )
 
-func buildSchema(st *statement, args []driver.Value) (*schema, error) {
+func buildSchema(st *program, args []driver.Value) (*schema, error) {
 	s := &schema{Version: 1, Primary: -1}
 	seen := make(map[string]bool)
 	primary := st.primary
@@ -21,12 +21,7 @@ func buildSchema(st *statement, args []driver.Value) (*schema, error) {
 			return nil, fmt.Errorf("%w: duplicate column %s", ErrConstraint, d.column.Name)
 		}
 		seen[d.column.Name] = true
-		if d.primary {
-			if primary != "" {
-				return nil, fmt.Errorf("%w: multiple primary keys", ErrConstraint)
-			}
-			primary = d.column.Name
-		}
+
 		s.Columns = append(s.Columns, d.column)
 	}
 	if len(s.Columns) == 0 || primary == "" {
@@ -45,7 +40,7 @@ func buildSchema(st *statement, args []driver.Value) (*schema, error) {
 		if d.def == nil {
 			continue
 		}
-		if err := validateExpr(d.def, &schema{}, 0); err != nil {
+		if err := validateExpr(d.def, &schema{}); err != nil {
 			return nil, err
 		}
 		v, err := (evaluation{args: args}).eval(d.def)
@@ -64,130 +59,7 @@ func buildSchema(st *statement, args []driver.Value) (*schema, error) {
 	return s, nil
 }
 
-func execStatement(ctx context.Context, tx *sokv.Transaction, st *statement, args []driver.Value) (int64, error) {
-	if st.kind == "select" {
-		return 0, fmt.Errorf("%w: SELECT requires Query", ErrUnsupported)
-	}
-	if st.kind == "create" {
-		s, err := buildSchema(st, args)
-		if err != nil {
-			return 0, err
-		}
-		_, found, err := tx.GetForUpdate(catalogKey(st.table))
-		if err != nil {
-			return 0, err
-		}
-		if found {
-			if st.conditional {
-				return 0, nil
-			}
-			return 0, fmt.Errorf("%w: %s", ErrTableExists, st.table)
-		}
-		data, err := json.Marshal(s)
-		if err != nil {
-			return 0, err
-		}
-		if len(data) > sokv.MaxValueSize {
-			return 0, fmt.Errorf("%w: catalog entry too large", ErrConstraint)
-		}
-		_, err = tx.Put(catalogKey(st.table), data)
-		return 0, err
-	}
-	s, err := loadTable(tx, st.table, true)
-	if err != nil {
-		if st.kind == "drop" && st.conditional && errors.Is(err, ErrTableNotFound) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	if err = validateExpr(st.where, s, 0); err != nil {
-		return 0, err
-	}
-	if st.kind == "insert" {
-		return insertRows(ctx, tx, st, s, args)
-	}
-	var targets []int
-	seen := make(map[string]bool)
-	for _, a := range st.set {
-		if seen[a.name] {
-			return 0, fmt.Errorf("%w: duplicate assignment %s", ErrConstraint, a.name)
-		}
-		seen[a.name] = true
-		i, err := s.index(a.name)
-		if err != nil {
-			return 0, err
-		}
-		targets = append(targets, i)
-		if err = validateExpr(a.expr, s, 0); err != nil {
-			return 0, err
-		}
-	}
-	rows, err := scanTable(ctx, tx, st.table, s)
-	if err != nil {
-		return 0, err
-	}
-	var affected int64
-	for _, row := range rows {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-		e := evaluation{s, row.values, args}
-		match, err := e.matches(st.where)
-		if err != nil {
-			return 0, err
-		}
-		if !match {
-			continue
-		}
-		switch st.kind {
-		case "drop", "delete":
-			if _, _, err = tx.Delete(row.key); err != nil {
-				return 0, err
-			}
-		case "update":
-			updated := slices.Clone(row.values)
-			for i, a := range st.set {
-				updated[targets[i]], err = e.eval(a.expr)
-				if err != nil {
-					return 0, err
-				}
-			}
-			data, err := encodeRow(s, updated)
-			if err != nil {
-				return 0, err
-			}
-			key, err := rowKey(st.table, updated[s.Primary])
-			if err != nil {
-				return 0, err
-			}
-			if !bytes.Equal(key, row.key) {
-				_, exists, err := tx.Get(key)
-				if err != nil {
-					return 0, err
-				}
-				if exists {
-					return 0, fmt.Errorf("%w: duplicate primary key", ErrConstraint)
-				}
-				if _, _, err = tx.Delete(row.key); err != nil {
-					return 0, err
-				}
-			}
-			if _, err = tx.Put(key, data); err != nil {
-				return 0, err
-			}
-		default:
-			return 0, fmt.Errorf("%w: statement %s", ErrUnsupported, st.kind)
-		}
-		affected++
-	}
-	if st.kind == "drop" {
-		_, _, err = tx.Delete(catalogKey(st.table))
-		return 0, err
-	}
-	return affected, nil
-}
-
-func insertRows(ctx context.Context, tx *sokv.Transaction, st *statement, s *schema, args []driver.Value) (int64, error) {
+func insertRows(ctx context.Context, tx *sokv.Transaction, st *program, s *schema, args []driver.Value) (int64, error) {
 	var targets []int
 	if len(st.columns) == 0 {
 		for i := range s.Columns {
@@ -226,7 +98,7 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, st *statement, s *sch
 		}
 		row := slices.Clone(defaults)
 		for i, x := range exprs {
-			if err := validateExpr(x, &schema{}, 0); err != nil {
+			if err := validateExpr(x, &schema{}); err != nil {
 				return 0, err
 			}
 			v, err := (evaluation{args: args}).eval(x)
@@ -262,164 +134,298 @@ type queryResult struct {
 	rows    [][]driver.Value
 }
 
-func queryStatement(ctx context.Context, tx *sokv.Transaction, st *statement, args []driver.Value) (*queryResult, error) {
-	if st.kind != "select" {
-		return nil, fmt.Errorf("%w: use Exec for DDL/DML", ErrUnsupported)
+// vm is fresh for every execution, including repeated executions of one prepared
+// program. No instruction changes the program or holds a PingCAP AST reference.
+type vm struct {
+	ctx                   context.Context
+	tx                    *sokv.Transaction
+	p                     *program
+	args                  []driver.Value
+	schema                *schema
+	rows                  []storedRow
+	projections           []projection
+	targets, orderColumns []int
+	limit, offset         int64
+	affected              int64
+	result                *queryResult
+}
+
+func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []driver.Value, wantRows bool) (int64, *queryResult, error) {
+	if p.query != wantRows {
+		return 0, nil, unsupported("use Query for SELECT and Exec for DDL/DML")
 	}
-	s := &schema{}
-	var err error
-	if st.table != "" {
-		s, err = loadTable(tx, st.table, false)
-		if err != nil {
-			return nil, err
+	v := &vm{ctx: ctx, tx: tx, p: p, args: args, schema: &schema{}, limit: -1, result: &queryResult{}}
+	for _, op := range p.code {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, err
 		}
-	}
-	if err = validateExpr(st.where, s, 0); err != nil {
-		return nil, err
-	}
-	var projections []projection
-	aggregate := false
-	for _, p := range st.selects {
-		switch p.expr.op {
-		case "star":
-			if st.table == "" || p.alias != "" {
-				return nil, fmt.Errorf("%w: * requires a table and cannot have an alias", ErrSyntax)
+		var err error
+		switch op {
+		case opCreateTable:
+			err = v.create()
+		case opOpenRead, opOpenWrite:
+			v.schema, err = loadTable(tx, p.table, op == opOpenWrite)
+			if op == opOpenWrite && p.conditional && errors.Is(err, ErrTableNotFound) {
+				return 0, v.result, nil
 			}
-			for _, c := range s.Columns {
-				projections = append(projections, projection{expr: &expression{op: "column", text: c.Name}})
+		case opBind:
+			err = v.bind()
+		case opScan:
+			v.rows, err = scanTable(ctx, tx, p.table, v.schema)
+		case opSingleton:
+			v.rows = []storedRow{{}}
+		case opFilter:
+			err = v.filter()
+		case opSort:
+			err = v.sort()
+		case opSlice:
+			start := min(v.offset, int64(len(v.rows)))
+			end := int64(len(v.rows))
+			if v.limit >= 0 {
+				end = start + min(v.limit, end-start)
 			}
-		case "count":
-			if len(st.selects) != 1 {
-				return nil, fmt.Errorf("%w: COUNT(*) must be the only projection", ErrUnsupported)
+			v.rows = v.rows[start:end]
+		case opCount:
+			v.rows = []storedRow{{values: []driver.Value{int64(len(v.rows))}}}
+		case opProject:
+			err = v.project()
+		case opInsert:
+			v.affected, err = insertRows(ctx, tx, p, v.schema, args)
+		case opUpdate:
+			err = v.update()
+		case opDelete:
+			for _, row := range v.rows {
+				if err = ctx.Err(); err != nil {
+					break
+				}
+				if _, _, err = tx.Delete(row.key); err != nil {
+					break
+				}
+				v.affected++
 			}
-			aggregate = true
-			projections = append(projections, p)
+		case opDropTable:
+			_, _, err = tx.Delete(catalogKey(p.table))
+			v.affected = 0
 		default:
-			if err = validateExpr(p.expr, s, 0); err != nil {
-				return nil, err
+			err = unsupported(fmt.Sprintf("invalid relational opcode %d", op))
+		}
+		if err != nil {
+			return 0, nil, err
+		}
+	}
+	return v.affected, v.result, nil
+}
+
+func (v *vm) create() error {
+	s, err := buildSchema(v.p, v.args)
+	if err != nil {
+		return err
+	}
+	_, found, err := v.tx.GetForUpdate(catalogKey(v.p.table))
+	if err != nil {
+		return err
+	}
+	if found {
+		if v.p.conditional {
+			return nil
+		}
+		return fmt.Errorf("%w: %s", ErrTableExists, v.p.table)
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	if len(data) > sokv.MaxValueSize {
+		return fmt.Errorf("%w: catalog entry too large", ErrConstraint)
+	}
+	_, err = v.tx.Put(catalogKey(v.p.table), data)
+	return err
+}
+
+func (v *vm) bind() error {
+	p, s := v.p, v.schema
+	if err := validateExpr(p.where, s); err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	for _, a := range p.set {
+		if seen[a.name] {
+			return fmt.Errorf("%w: duplicate assignment %s", ErrConstraint, a.name)
+		}
+		seen[a.name] = true
+		i, err := s.index(a.name)
+		if err != nil {
+			return err
+		}
+		v.targets = append(v.targets, i)
+		if err = validateExpr(a.expr, s); err != nil {
+			return err
+		}
+	}
+	for _, proj := range p.selects {
+		if proj.kind == projectAll {
+			for _, c := range s.Columns {
+				v.projections = append(v.projections, projection{expr: &expression{code: []scalarInstruction{{op: pushColumn, name: c.Name}}, stack: 1}})
 			}
-			projections = append(projections, p)
-		}
-	}
-	var orderColumns []int
-	if aggregate && len(st.order) > 0 {
-		return nil, fmt.Errorf("%w: ORDER BY with COUNT(*)", ErrUnsupported)
-	}
-	for _, o := range st.order {
-		i, err := s.index(o.name)
-		if err != nil {
-			return nil, err
-		}
-		orderColumns = append(orderColumns, i)
-	}
-	limit, offset := int64(-1), int64(0)
-	for i, x := range []*expression{st.limit, st.offset} {
-		if x == nil {
-			continue
-		}
-		if err = validateExpr(x, &schema{}, 0); err != nil {
-			return nil, err
-		}
-		v, err := (evaluation{args: args}).eval(x)
-		if err != nil {
-			return nil, err
-		}
-		n, ok := v.(int64)
-		if !ok || n < 0 {
-			return nil, fmt.Errorf("%w: LIMIT/OFFSET must be nonnegative INTEGER", ErrConstraint)
-		}
-		if i == 0 {
-			limit = n
 		} else {
-			offset = n
+			if err := validateExpr(proj.expr, s); err != nil {
+				return err
+			}
+			v.projections = append(v.projections, proj)
 		}
 	}
-	result := &queryResult{}
-	for _, p := range projections {
-		name := p.alias
+	for _, proj := range v.projections {
+		name := proj.alias
 		if name == "" {
-			switch p.expr.op {
-			case "column":
-				name = p.expr.text
-			case "count":
+			switch {
+			case proj.kind == projectCount:
 				name = "count(*)"
+			case len(proj.expr.code) == 1 && proj.expr.code[0].op == pushColumn:
+				name = proj.expr.code[0].name
 			default:
 				name = "expression"
 			}
 		}
-		result.columns = append(result.columns, name)
+		v.result.columns = append(v.result.columns, name)
 	}
-	rows := []storedRow{{}}
-	if st.table != "" {
-		rows, err = scanTable(ctx, tx, st.table, s)
+	for _, o := range p.order {
+		i, err := s.index(o.name)
 		if err != nil {
-			return nil, err
+			return err
+		}
+		v.orderColumns = append(v.orderColumns, i)
+	}
+	for i, x := range []*expression{p.limit, p.offset} {
+		if x == nil {
+			continue
+		}
+		if err := validateExpr(x, &schema{}); err != nil {
+			return err
+		}
+		value, err := (evaluation{args: v.args}).eval(x)
+		if err != nil {
+			return err
+		}
+		n, ok := value.(int64)
+		if !ok || n < 0 {
+			return fmt.Errorf("%w: LIMIT/OFFSET must be nonnegative INTEGER", ErrConstraint)
+		}
+		if i == 0 {
+			v.limit = n
+		} else {
+			v.offset = n
 		}
 	}
-	filtered := rows[:0]
-	for _, row := range rows {
-		if err = ctx.Err(); err != nil {
-			return nil, err
+	return nil
+}
+
+func (v *vm) filter() error {
+	if v.p.where == nil {
+		return nil
+	}
+	filtered := v.rows[:0]
+	for _, row := range v.rows {
+		if err := v.ctx.Err(); err != nil {
+			return err
 		}
-		match, err := (evaluation{s, row.values, args}).matches(st.where)
+		match, err := (evaluation{v.schema, row.values, v.args}).matches(v.p.where)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if match {
 			filtered = append(filtered, row)
 		}
 	}
-	if aggregate {
-		if offset == 0 && limit != 0 {
-			result.rows = [][]driver.Value{{int64(len(filtered))}}
-		}
-		return result, nil
-	}
+	v.rows = filtered
+	return nil
+}
+
+func (v *vm) sort() error {
 	var sortErr error
-	if len(orderColumns) > 0 {
-		slices.SortStableFunc(filtered, func(a, b storedRow) int {
-			if sortErr != nil {
-				return 0
-			}
-			if sortErr = ctx.Err(); sortErr != nil {
-				return 0
-			}
-			for i, col := range orderColumns {
-				n, err := compare(a.values[col], b.values[col])
-				if err != nil {
-					sortErr = err
-					return 0
-				}
-				if st.order[i].desc {
-					n = -n
-				}
-				if n != 0 {
-					return n
-				}
-			}
-			return 0
-		})
+	slices.SortStableFunc(v.rows, func(a, b storedRow) int {
 		if sortErr != nil {
-			return nil, sortErr
+			return 0
 		}
-	}
-	start := min(offset, int64(len(filtered)))
-	end := int64(len(filtered))
-	if limit >= 0 {
-		end = start + min(limit, end-start)
-	}
-	for _, row := range filtered[start:end] {
-		if err = ctx.Err(); err != nil {
-			return nil, err
+		if sortErr = v.ctx.Err(); sortErr != nil {
+			return 0
 		}
-		values := make([]driver.Value, len(projections))
-		for i, p := range projections {
-			values[i], err = (evaluation{s, row.values, args}).eval(p.expr)
+		for i, col := range v.orderColumns {
+			n, err := compare(a.values[col], b.values[col])
 			if err != nil {
-				return nil, err
+				sortErr = err
+				return 0
+			}
+			if v.p.order[i].desc {
+				n = -n
+			}
+			if n != 0 {
+				return n
 			}
 		}
-		result.rows = append(result.rows, values)
+		return 0
+	})
+	return sortErr
+}
+
+func (v *vm) project() error {
+	for _, row := range v.rows {
+		if err := v.ctx.Err(); err != nil {
+			return err
+		}
+		values := make([]driver.Value, len(v.projections))
+		for i, p := range v.projections {
+			if p.kind == projectCount {
+				values[i] = row.values[0]
+				continue
+			}
+			value, err := (evaluation{v.schema, row.values, v.args}).eval(p.expr)
+			if err != nil {
+				return err
+			}
+			values[i] = value
+		}
+		v.result.rows = append(v.result.rows, values)
 	}
-	return result, nil
+	return nil
+}
+
+func (v *vm) update() error {
+	for _, row := range v.rows {
+		if err := v.ctx.Err(); err != nil {
+			return err
+		}
+		updated := slices.Clone(row.values)
+		for i, a := range v.p.set {
+			value, err := (evaluation{v.schema, row.values, v.args}).eval(a.expr)
+			if err != nil {
+				return err
+			}
+			updated[v.targets[i]] = value
+		}
+		data, err := encodeRow(v.schema, updated)
+		if err != nil {
+			return err
+		}
+		key, err := rowKey(v.p.table, updated[v.schema.Primary])
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(key, row.key) {
+			_, exists, err := v.tx.Get(key)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return fmt.Errorf("%w: duplicate primary key", ErrConstraint)
+			}
+			if _, _, err = v.tx.Delete(row.key); err != nil {
+				return err
+			}
+		}
+		if _, err = v.tx.Put(key, data); err != nil {
+			return err
+		}
+		v.affected++
+	}
+	return nil
 }

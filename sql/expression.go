@@ -9,24 +9,18 @@ import (
 	"math/big"
 )
 
-func validateExpr(x *expression, s *schema, depth int) error {
+func validateExpr(x *expression, s *schema) error {
 	if x == nil {
 		return nil
 	}
-	if depth > 128 {
-		return fmt.Errorf("%w: expression tree exceeds 128 levels", ErrSyntax)
+	for _, in := range x.code {
+		if in.op == pushColumn {
+			if _, err := s.index(in.name); err != nil {
+				return err
+			}
+		}
 	}
-	switch x.op {
-	case "column":
-		_, err := s.index(x.text)
-		return err
-	case "count", "star":
-		return fmt.Errorf("%w: %s in expression", ErrUnsupported, x.op)
-	}
-	if err := validateExpr(x.left, s, depth+1); err != nil {
-		return err
-	}
-	return validateExpr(x.right, s, depth+1)
+	return nil
 }
 
 type evaluation struct {
@@ -56,61 +50,76 @@ func (e evaluation) matches(x *expression) (bool, error) {
 	return truth(v)
 }
 
+// eval runs scalar bytecode, with no AST traversal or operator string dispatch.
 func (e evaluation) eval(x *expression) (driver.Value, error) {
-	switch x.op {
-	case "literal":
-		return x.value, nil
-	case "param":
-		return e.args[x.param], nil
-	case "column":
-		i, err := e.schema.index(x.text)
-		if err != nil {
-			return nil, err
+	stack := make([]driver.Value, 0, x.stack)
+	for _, in := range x.code {
+		switch in.op {
+		case pushLiteral:
+			stack = append(stack, in.value)
+		case pushParameter:
+			stack = append(stack, e.args[in.param])
+		case pushColumn:
+			i, err := e.schema.index(in.name)
+			if err != nil {
+				return nil, err
+			}
+			stack = append(stack, e.row[i])
+		default:
+			top := len(stack) - 1
+			var v driver.Value
+			var err error
+			if in.op <= scalarNegative {
+				v, err = unary(in.op, stack[top])
+			} else {
+				v, err = evalBinary(in.op, stack[top-1], stack[top])
+				stack = stack[:top]
+				top--
+			}
+			if err != nil {
+				return nil, err
+			}
+			stack[top] = v
 		}
-		return e.row[i], nil
 	}
-	a, err := e.eval(x.left)
-	if err != nil {
-		return nil, err
-	}
-	switch x.op {
-	case "isnull":
+	return stack[0], nil
+}
+
+func unary(op scalarOpcode, a driver.Value) (driver.Value, error) {
+	switch op {
+	case scalarIsNull:
 		return a == nil, nil
-	case "notnull":
+	case scalarIsNotNull:
 		return a != nil, nil
-	case "not":
-		if a == nil {
-			return nil, nil
-		}
+	}
+	if a == nil {
+		return nil, nil
+	}
+	if op == scalarNot {
 		b, err := truth(a)
 		return !b, err
-	case "unary+", "unary-":
-		if a == nil {
-			return nil, nil
-		}
-		switch v := a.(type) {
-		case int64:
-			if x.op == "unary+" {
-				return v, nil
-			}
-			if v == math.MinInt64 {
-				return nil, fmt.Errorf("%w: INTEGER overflow", ErrConstraint)
-			}
-			return -v, nil
-		case float64:
-			if x.op == "unary-" {
-				return -v, nil
-			}
+	}
+	switch v := a.(type) {
+	case int64:
+		if op == scalarPositive {
 			return v, nil
-		default:
-			return nil, fmt.Errorf("%w: expected numeric operand", ErrConstraint)
 		}
+		if v == math.MinInt64 {
+			return nil, fmt.Errorf("%w: INTEGER overflow", ErrConstraint)
+		}
+		return -v, nil
+	case float64:
+		if op == scalarNegative {
+			return -v, nil
+		}
+		return v, nil
+	default:
+		return nil, fmt.Errorf("%w: expected numeric operand", ErrConstraint)
 	}
-	b, err := e.eval(x.right)
-	if err != nil {
-		return nil, err
-	}
-	if x.op == "and" || x.op == "or" {
+}
+
+func evalBinary(op scalarOpcode, a, b driver.Value) (driver.Value, error) {
+	if op == scalarAnd || op == scalarOr {
 		av, err := truth(a)
 		if err != nil {
 			return nil, err
@@ -119,7 +128,7 @@ func (e evaluation) eval(x *expression) (driver.Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		if x.op == "and" {
+		if op == scalarAnd {
 			if a != nil && !av || b != nil && !bv {
 				return false, nil
 			}
@@ -139,29 +148,29 @@ func (e evaluation) eval(x *expression) (driver.Value, error) {
 	if a == nil || b == nil {
 		return nil, nil
 	}
-	switch x.op {
-	case "+", "-", "*", "/":
-		return arithmetic(x.op, a, b)
+	switch op {
+	case scalarAdd, scalarSubtract, scalarMultiply, scalarDivide:
+		return arithmetic(op, a, b)
 	}
 	n, err := compare(a, b)
 	if err != nil {
 		return nil, err
 	}
-	switch x.op {
-	case "=":
+	switch op {
+	case scalarEqual:
 		return n == 0, nil
-	case "!=", "<>":
+	case scalarNotEqual:
 		return n != 0, nil
-	case "<":
+	case scalarLess:
 		return n < 0, nil
-	case "<=":
+	case scalarLessEqual:
 		return n <= 0, nil
-	case ">":
+	case scalarGreater:
 		return n > 0, nil
-	case ">=":
+	case scalarGreaterEqual:
 		return n >= 0, nil
 	}
-	return nil, fmt.Errorf("%w: operator %s", ErrUnsupported, x.op)
+	return nil, fmt.Errorf("%w: invalid scalar opcode %d", ErrUnsupported, op)
 }
 
 func numeric(v driver.Value) (float64, bool) {
@@ -228,29 +237,29 @@ func compare(a, b driver.Value) (int, error) {
 	return 0, fmt.Errorf("%w: cannot compare %T and %T", ErrConstraint, a, b)
 }
 
-func arithmetic(op string, a, b driver.Value) (driver.Value, error) {
+func arithmetic(op scalarOpcode, a, b driver.Value) (driver.Value, error) {
 	fail := func(message string) (driver.Value, error) { return nil, fmt.Errorf("%w: %s", ErrConstraint, message) }
 	ai, aInt := a.(int64)
 	bi, bInt := b.(int64)
 	if aInt && bInt {
 		var n int64
 		switch op {
-		case "+":
+		case scalarAdd:
 			if bi > 0 && ai > math.MaxInt64-bi || bi < 0 && ai < math.MinInt64-bi {
 				return fail("INTEGER overflow")
 			}
 			n = ai + bi
-		case "-":
+		case scalarSubtract:
 			if bi < 0 && ai > math.MaxInt64+bi || bi > 0 && ai < math.MinInt64+bi {
 				return fail("INTEGER overflow")
 			}
 			n = ai - bi
-		case "*":
+		case scalarMultiply:
 			n = ai * bi
 			if ai == -1 && bi == math.MinInt64 || ai != 0 && n/ai != bi {
 				return fail("INTEGER overflow")
 			}
-		case "/":
+		case scalarDivide:
 			if bi == 0 {
 				return fail("division by zero")
 			}
@@ -268,13 +277,13 @@ func arithmetic(op string, a, b driver.Value) (driver.Value, error) {
 	}
 	var n float64
 	switch op {
-	case "+":
+	case scalarAdd:
 		n = af + bf
-	case "-":
+	case scalarSubtract:
 		n = af - bf
-	case "*":
+	case scalarMultiply:
 		n = af * bf
-	case "/":
+	case scalarDivide:
 		if bf == 0 {
 			return fail("division by zero")
 		}

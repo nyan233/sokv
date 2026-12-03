@@ -1,6 +1,6 @@
 # sokv/sql
 
-一个直接叠加在 sokv 上的嵌入式 SQL 小包，提供标准 `database/sql/driver` 接口。没有新增外部依赖，不启动 SQL 服务，也不改变 KV 引擎和 v05 磁盘格式。
+一个直接叠加在 sokv 上的嵌入式 SQL 小包，提供标准 `database/sql/driver` 接口。语法解析使用 PingCAP 独立 parser 模块，编译成内部 opcode 后操作 sokv；不启动 SQL 服务，也不改变 KV 引擎、v05 磁盘格式或 SQL 行编码。
 
 ## 接入
 
@@ -46,33 +46,56 @@ func example(kv *sokv.DB) error {
 
 入口是 `sql.OpenDB(NewConnector(kv))`，没有全局注册的驱动名或路径 DSN。一个 KV 可以共享给多个 SQL 连接池。先结束事务、关闭 SQL 连接池，再关闭 KV；连接池不会代替调用方关闭 KV。
 
-支持 `Exec/Query/QueryRow` 及其 Context 版本、`Prepare`、`Tx.Stmt`、`BeginTx`、`Commit/Rollback`、`Ping` 和连接池。预编译语句缓存解析结果，执行时读取当前事务可见的 schema。参数使用 `?`，由 `database/sql` 完成标准参数转换和 `driver.Valuer` 调用；本层接收 `nil/int64/float64/bool/string/[]byte`。不接受命名参数或 `time.Time`；时间可由应用编码成 INTEGER/TEXT。参数不参与 SQL 字符串拼接。
+支持 `Exec/Query/QueryRow` 及其 Context 版本、`Prepare`、`Tx.Stmt`、`BeginTx`、`Commit/Rollback`、`Ping` 和连接池。预编译语句缓存不可变的 opcode 程序，执行时读取当前事务可见的 schema。参数使用 `?`，由 `database/sql` 完成标准参数转换和 `driver.Valuer` 调用；本层接收 `nil/int64/float64/bool/string/[]byte`。不接受命名参数或 `time.Time`；时间可由应用编码成 INTEGER/TEXT。参数不参与 SQL 字符串拼接。
 
 `RowsAffected` 返回匹配并写入/删除的行数，DDL 返回 0。必须显式提供主键，不生成 ID；`LastInsertId` 返回 `ErrUnsupported`。`Rows.Columns` 支持列名/别名，暂不提供可选的列类型元信息接口。
+
+## AST 编译与指令执行
+
+依赖固定为 `github.com/pingcap/tidb/pkg/parser v0.0.0-20251126154744-e4e814fdc0af`，对应 [TiDB v8.5.4](https://github.com/pingcap/tidb/tree/v8.5.4/pkg/parser)。该模块要求 Go 1.22，兼容仓库的 Go 1.23 目标。只使用独立 parser 和其 `test_driver` 提供的简单字面量 AST 实现；字面量随后转换成 sokv 的标量类型，不依赖 TiDB 的执行层或完整类型系统。[上游接入说明](https://github.com/pingcap/tidb/blob/v8.5.4/pkg/parser/docs/quickstart.md)介绍了 parser driver 的用途。
+
+```text
+SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 → VM → sokv.Transaction
+```
+
+- `parser.go`：使用上游 parser，检查 AST 中的语句、选项、约束和表达式，只编译支持的语义。未知语法报 `ErrSyntax`，已解析但不支持的功能报 `ErrUnsupported`；parser warning 也不静默忽略。没有自写 lexer、Pratt parser 或语法降级路径。
+- `opcode.go`：定义不可变的关系指令和标量栈指令。程序内没有 PingCAP AST 节点；参数按 SQL 文本偏移排序编号，不依赖 AST 的遍历顺序。
+- `execute.go`：按指令打开/锁定表、绑定列、扫描、过滤、排序、截取、投影及增删改。每次执行创建独立 VM，预编译复用不会共享行、结果或旧 schema。
+- `expression.go`：执行 PushLiteral/PushParameter/PushColumn 和算术、比较、NULL、布尔栈指令，不再递归遍历表达式树。
+
+上游轻量字面量 driver 对超出容量的十进制数可能 panic；只有第三方解析调用被隔离为 SQL 输入错误，编译器和 VM 不捕获自身 panic。超出 int64 的整数字面量也会被拒绝，不会悄悄转换成丢失精度的 REAL。大 REAL 建议使用科学计数法（如 `1e200`）或参数，超出 parser 字面量容量时返回错误。
+
+例如 `SELECT n + ? FROM t WHERE id > ? ORDER BY n LIMIT ?, ?` 编译为 `OpenRead → Bind → Scan → Filter → Sort → Slice → Project`；投影表达式为 `PushColumn(n) → PushParameter(0) → Add`。`COUNT(*)` 在 Slice 前执行 Count，以保证 LIMIT 限制聚合结果行，而非输入行。Insert/Update/Delete 指令仍进入既有事务和表写保护协议。
+
+## 与手写 parser 版本的差异
+
+语法以所固定的 PingCAP 版本为准，执行语义仍是本包文档中的 sokv SQL 子集，**不宣称 MySQL 行为兼容**。启用 `ANSI_QUOTES` 和 `NO_BACKSLASH_ESCAPES`：双引号继续表示标识符，反斜线在字符串中保持字面值。额外接受反引号、`#` 注释、隐式投影别名、`LIMIT offset, count` 以及 `COUNT(1)`；`SELECT ALL` 和解析器的 SQL_CACHE/SQL_NO_CACHE 标记不改变执行结果，本层没有查询缓存。
+
+表名/列名现在使用 AST 中保留的原始写法，均区分大小写，**不再自动把未加引号的名称转成小写**；SQL 关键字仍不区分大小写。旧库无需迁移，旧版创建的未加引号名称已存成小写，访问时请使用该实际名称。关键字作为标识符时须加引号。`DEFAULT` 支持 parser 接受的常量，不能使用参数占位符；`--` 注释遵循 MySQL 规则，两个短横后需要空白。
 
 ## SQL 子集
 
 | 操作 | 支持内容 |
 | --- | --- |
 | DDL | `CREATE TABLE [IF NOT EXISTS]`、`DROP TABLE [IF EXISTS]`，均可放进事务 |
-| 表约束 | 一个单列 `PRIMARY KEY`，列级或表级声明；`NOT NULL`；常量/参数表达式 `DEFAULT` |
+| 表约束 | 一个单列 `PRIMARY KEY`，列级或表级声明；`NOT NULL`；常量 `DEFAULT` |
 | 插入 | `INSERT INTO t [(columns)] VALUES (...), (...)` |
 | 查询 | `SELECT *` 或列/标量表达式、`AS`、可选 `FROM`、`WHERE`、`ORDER BY column [ASC/DESC]`、`LIMIT n [OFFSET m]` |
-| 聚合 | 单独的 `COUNT(*)`，可带 `AS` 和 `WHERE` |
+| 聚合 | 单独的 `COUNT(*)` 或 `COUNT(1)`，可带 `AS` 和 `WHERE` |
 | 更新 | `UPDATE t SET c = expression, ... [WHERE ...]`；右侧表达式均读取该行修改前的值 |
 | 删除 | `DELETE FROM t [WHERE ...]` |
 | 表达式 | 字面量、`?`、列、括号、`+ - * /`、比较、`AND OR NOT`、`IS [NOT] NULL` |
 
-每次调用执行一条语句，允许末尾分号、`--` 和 `/* ... */` 注释。事务控制通过 Go 的 `BeginTx/Commit/Rollback`，不解析 SQL `BEGIN/COMMIT`。
+每次调用执行一条语句，允许末尾分号和 PingCAP 支持的注释。事务控制通过 Go 的 `BeginTx/Commit/Rollback`，SQL `BEGIN/COMMIT` 即使可以解析，也会被编译器拒绝。
 
-未加引号的 ASCII 标识符转为小写；双引号标识符保留大小写且可包含中文。名字为 1～63 字节，最多 256 列。字符串使用单引号，内部单引号写成 `''`。SQL 文本上限 4 MiB、100,000 token，表达式限制嵌套深度；大值通过参数传入。
+标识符保留大小写，可用双引号或反引号包围，也可包含中文。名字为 1～63 字节，最多 256 列。字符串使用单引号，内部单引号写成 `''`。SQL 文本上限 4 MiB，编译器限制 AST 为 100,000 节点、64 层嵌套；大值通过参数传入。
 
 | 类型 | Go 值与规则 |
 | --- | --- |
 | `INTEGER`（`INT/BIGINT`） | 有符号 int64，保留完整精度，运算溢出报错 |
 | `REAL`（`FLOAT/DOUBLE`） | 有限 float64，可从 INTEGER 转入（遵循浮点舍入）；拒绝 NaN/Inf |
 | `TEXT` | UTF-8 string，按字节比较 |
-| `BOOLEAN`（`BOOL`） | bool |
+| `BOOLEAN`（`BOOL`，以及被 parser 归为相同类型的 `TINYINT(1)`） | bool |
 | `BLOB` | []byte，通过参数传入；空非 nil 切片是空 BLOB，nil 切片是 NULL |
 
 主键仅允许 INTEGER/TEXT，隐含 NOT NULL。编码后的主键（含命名空间和表名）不能超过 KV 的 1 KiB 限制；JSON 编码后的整行不能超过 64 MiB。整行按列类型编解码，INTEGER 不经 float64 中转，BLOB 使用 JSON base64，因此实际可用原始 BLOB 容量小于 64 MiB。
