@@ -366,7 +366,7 @@ func (p *bufferPool) dirtyTable() map[uint64]uint64 {
 }
 func (p *bufferPool) logPage(f *frame, pg *diskPage, r logRecord) (uint64, error) {
 	var b []byte
-	lsn, err := p.wal.append(func(lsn uint64) (logRecord, error) {
+	lsn, err := p.wal.append(logHeaderSize+PageSize+len(r.Key), func(lsn uint64) (logRecord, error) {
 		pg.lsn = lsn
 		var err error
 		b, err = encodePage(pg)

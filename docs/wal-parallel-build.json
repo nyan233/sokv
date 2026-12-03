@@ -1,0 +1,18 @@
+{
+  "baseline": "513323685ba75ebdf7d81397182e18bbbe214992",
+  "baseline_worktree": "/private/tmp/sokv-parallel-wal-baseline",
+  "candidate_worktree": "/private/tmp/sokv-parallel-wal-build",
+  "artifacts": "/private/tmp/sokv-parallel-wal-gvemw2ag/accepted",
+  "go": "go version go1.25.0 darwin/arm64",
+  "os": "ProductName:\t\tmacOS\nProductVersion:\t\t27.0.1\nBuildVersion:\t\t26A434",
+  "cpu": "Apple M1 Pro",
+  "memory_GiB": 32,
+  "GOMAXPROCS": 8,
+  "cgo": false,
+  "candidate_source_sha256": {
+    "wal.go": "2674ce112e079319ae76b62914f0324d56fa589e90a435c56792539c38ab231d",
+    "buffer.go": "00394b1030d25f6319b304df743280d2bf1f617db0e55c0f78ad52858b7c6b92",
+    "wal_parallel_benchmark_test.go": "4f6507f95516f6867196f67b7ec0c1b0e590a7cbc70184f423075359727c1fda"
+  },
+  "identical_benchmark": true
+}

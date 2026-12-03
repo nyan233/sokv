@@ -135,6 +135,13 @@ type wal struct {
 	nextOffset    int64
 	pending       []*logBlock
 	last, durable uint64
+	reserved      uint64 // includes builders not yet in the published prefix
+	buildingBytes int64  // worst-case aligned bytes until publication
+	buildHead     *logBuild
+	buildTail     *logBuild
+	spaceChanged  chan struct{} // allocated only while admission is blocked
+	forceThrough  uint64
+	closing       bool
 	offset        int64
 	err           error
 	changed       chan struct{}
@@ -143,6 +150,17 @@ type wal struct {
 	done          chan struct{}
 	delay         time.Duration
 	syncs         uint64
+}
+
+const logBufferLimit = 8 * 1024 * 1024
+
+// Builders own their input and encoded bytes. Queue/publication fields are
+// protected by wal.mu; a ready record stays charged until it joins the prefix.
+type logBuild struct {
+	next   *logBuild
+	record logRecord
+	data   []byte
+	budget int64
 }
 
 type logLocation struct {
@@ -219,39 +237,114 @@ func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, err
 		}
 	}
 	w.durable = w.last
+	w.reserved = w.last
 	w.nextOffset = w.offset
 	go w.run()
 	return w, nil
 }
 
-// append's builder runs under the log latch; its page image receives the assigned LSN.
-func (w *wal) append(build func(uint64) (logRecord, error)) (uint64, error) {
+// append reserves a logical LSN and builds privately. It returns when its own
+// record is readable for undo; only a contiguous prefix is eligible for I/O.
+// size bounds the uncompressed record including its header. Builders must not
+// acquire other page latches or call into WAL: earlier builders must be able to
+// finish while later callers wait holding their own page latches.
+func (w *wal) append(size int, build func(uint64) (logRecord, error)) (uint64, error) {
+	if size < logHeaderSize || size > logHeaderSize+2*maxLogBlockSize {
+		return 0, fmt.Errorf("WAL record exceeds maximum size")
+	}
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	// Backpressure includes the in-flight batch. The log writer needs no page
-	// latch, so callers can safely wait here while holding their page latch.
-	for w.nextOffset-w.offset >= 8*1024*1024 && w.err == nil {
+	// Count both unpublished builders and the pending/in-flight disk batch.
+	// Like the old buffer limit, one record may cross the bound, allowing large
+	// checkpoints; subsequent reservations wait until space becomes available.
+	for w.nextOffset-w.offset+w.buildingBytes >= logBufferLimit && w.err == nil && !w.closing {
 		w.requestFlushLocked()
-		ch := w.changed
+		if w.spaceChanged == nil {
+			w.spaceChanged = make(chan struct{})
+		}
+		ch := w.spaceChanged
 		w.mu.Unlock()
 		<-ch
 		w.mu.Lock()
 	}
 	if w.err != nil {
-		return 0, w.err
-	}
-	r, err := build(w.last + 1)
-	if err != nil {
+		err := w.err
+		w.mu.Unlock()
 		return 0, err
 	}
-	r.LSN = w.last + 1
-	if len(r.Data) > maxLogBlockSize || len(r.Key) > maxLogBlockSize {
-		return 0, fmt.Errorf("WAL record exceeds maximum size")
+	if w.closing {
+		w.mu.Unlock()
+		return 0, ErrClosed
 	}
-	b := encodeRecord(r)
-	if alignLog(logBlockHeaderSize+len(b)) > maxLogBlockSize {
-		return 0, fmt.Errorf("WAL block exceeds maximum size")
+	if w.reserved == ^uint64(0) {
+		w.mu.Unlock()
+		return 0, fmt.Errorf("WAL sequence exhausted")
 	}
+	w.reserved++
+	lsn := w.reserved
+	entry := &logBuild{budget: int64(alignLog(logBlockHeaderSize + size))}
+	if w.buildTail == nil {
+		w.buildHead = entry
+	} else {
+		w.buildTail.next = entry
+	}
+	w.buildTail = entry
+	w.buildingBytes += entry.budget
+	w.mu.Unlock()
+
+	r, err := build(lsn)
+	var b []byte
+	if err == nil {
+		r.LSN = lsn
+		if len(r.Data) > maxLogBlockSize || len(r.Key) > maxLogBlockSize || logHeaderSize+len(r.Data)+len(r.Key) > size {
+			err = fmt.Errorf("WAL record exceeds reserved size")
+		} else {
+			b = encodeRecord(r)
+			if alignLog(logBlockHeaderSize+len(b)) > maxLogBlockSize {
+				err = fmt.Errorf("WAL block exceeds maximum size")
+			}
+		}
+	}
+	w.mu.Lock()
+	if err != nil {
+		// An assigned LSN cannot be skipped or reused: a later builder may have
+		// embedded its own LSN into a page. Poison the log and wake every waiter.
+		w.failLocked(fmt.Errorf("build WAL record %d: %w", lsn, err))
+	}
+	if w.err != nil {
+		err = w.err
+		w.mu.Unlock()
+		return 0, err
+	}
+	entry.record, entry.data = logMetadata(r), b
+	w.unflushed[lsn] = b
+	previous := w.last
+	for w.buildHead != nil && w.buildHead.data != nil {
+		head := w.buildHead
+		w.publishLocked(head.record, head.data)
+		w.buildHead = head.next
+		w.buildingBytes -= head.budget
+		head.next, head.data = nil, nil
+	}
+	if w.buildHead == nil {
+		w.buildTail = nil
+	}
+	if w.nextOffset-w.offset+w.buildingBytes >= logBufferLimit || (w.forceThrough > previous && w.last > previous) {
+		// A force requested before its record was published must be retriggered
+		// as that prefix becomes ready. Ordinary Commit already requests its
+		// force after append returns; later unrelated builders must not enqueue
+		// extra forces while that earlier I/O is still in flight.
+		w.requestFlushLocked()
+	}
+	if w.nextOffset-w.offset+w.buildingBytes < logBufferLimit {
+		w.wakeSpaceLocked()
+	}
+	w.mu.Unlock()
+	return lsn, nil
+}
+
+// publishLocked appends only a completed contiguous prefix. The on-disk format
+// and random-access metadata never contain reservations or holes.
+func (w *wal) publishLocked(r logRecord, b []byte) {
 	var block *logBlock
 	if n := len(w.pending); n != 0 && logBlockHeaderSize+len(w.pending[n-1].data)+len(b) <= targetLogBlockSize {
 		block = w.pending[n-1]
@@ -265,14 +358,29 @@ func (w *wal) append(build func(uint64) (logRecord, error)) (uint64, error) {
 	block.data = append(block.data, b...)
 	block.count++
 	w.nextOffset += int64(block.size())
-	w.unflushed[r.LSN] = b
 	w.last = r.LSN
-	// Preparation needs no durability barrier. Commit, data-page writeback or
-	// bounded log-buffer pressure requests a force and enables group commit.
-	if w.nextOffset-w.offset >= 8*1024*1024 {
-		w.requestFlushLocked()
+}
+
+func (w *wal) wakeSpaceLocked() {
+	if w.spaceChanged != nil {
+		close(w.spaceChanged)
+		w.spaceChanged = nil
 	}
-	return r.LSN, nil
+}
+
+func (w *wal) failLocked(err error) {
+	if w.err == nil {
+		w.err = err
+	}
+	for head := w.buildHead; head != nil; {
+		next := head.next
+		head.next, head.data = nil, nil
+		head = next
+	}
+	w.buildHead, w.buildTail, w.buildingBytes = nil, nil, 0
+	w.wakeSpaceLocked()
+	close(w.changed)
+	w.changed = make(chan struct{})
 }
 func (w *wal) requestFlushLocked() {
 	select {
@@ -281,7 +389,7 @@ func (w *wal) requestFlushLocked() {
 	}
 }
 func (w *wal) add(r logRecord) (uint64, error) {
-	return w.append(func(uint64) (logRecord, error) { return r, nil })
+	return w.append(logHeaderSize+len(r.Data)+len(r.Key), func(uint64) (logRecord, error) { return r, nil })
 }
 func (w *wal) flush(lsn uint64) error {
 	for {
@@ -295,6 +403,7 @@ func (w *wal) flush(lsn uint64) error {
 			w.mu.Unlock()
 			return nil
 		}
+		w.forceThrough = max(w.forceThrough, lsn)
 		w.requestFlushLocked()
 		ch := w.changed
 		w.mu.Unlock()
@@ -305,28 +414,31 @@ func (w *wal) record(lsn uint64) (logRecord, error) {
 	w.ioMu.RLock()
 	defer w.ioMu.RUnlock()
 	w.mu.Lock()
+	// An operation can need its own undo before an unrelated earlier builder
+	// has completed. Its private encoded bytes are already immutable/readable;
+	// the location index still describes only the ordered published prefix.
+	if b := w.unflushed[lsn]; b != nil {
+		w.mu.Unlock()
+		return decodeRecord(b)
+	}
 	if lsn < w.base || lsn > w.last {
 		base, last := w.base, w.last
 		w.mu.Unlock()
 		return logRecord{}, fmt.Errorf("%w: log lookup %d outside [%d,%d]", ErrCorrupt, lsn, base, last)
 	}
-	b := w.unflushed[lsn]
 	loc := w.locations[lsn-w.base]
 	w.mu.Unlock()
-	if b == nil {
-		start := loc.within / directio.Alignment * directio.Alignment
-		skip := loc.within - start
-		b = directio.Aligned(alignLog(skip + loc.length))
-		n, e := w.file.ReadAt(b, loc.offset+int64(start)).Wait()
-		if e != nil {
-			return logRecord{}, e
-		}
-		if n != len(b) {
-			return logRecord{}, ErrCorrupt
-		}
-		b = b[skip : skip+loc.length]
+	start := loc.within / directio.Alignment * directio.Alignment
+	skip := loc.within - start
+	b := directio.Aligned(alignLog(skip + loc.length))
+	n, e := w.file.ReadAt(b, loc.offset+int64(start)).Wait()
+	if e != nil {
+		return logRecord{}, e
 	}
-	return decodeRecord(b)
+	if n != len(b) {
+		return logRecord{}, ErrCorrupt
+	}
+	return decodeRecord(b[skip : skip+loc.length])
 }
 func (w *wal) metadata() []logRecord {
 	w.mu.Lock()
@@ -352,6 +464,21 @@ func (w *wal) run() {
 			}
 		}
 		w.mu.Lock()
+		if w.err != nil {
+			w.mu.Unlock()
+			continue
+		}
+		// A wake can have been queued while the preceding force was in flight.
+		// Recheck demand after acquiring the latch; that force may already cover
+		// every requester. Do not flush later transaction preparation on its own.
+		if (w.forceThrough <= w.durable || w.forceThrough > w.last) && w.nextOffset-w.offset+w.buildingBytes < logBufferLimit {
+			// A requested record may still be behind a builder. Unless buffer
+			// pressure needs a partial drain, wait for its publication instead
+			// of issuing an I/O that cannot satisfy that force. Publication wakes
+			// the writer again; no page latch is needed to finish a builder.
+			w.mu.Unlock()
+			continue
+		}
 		pending := w.pending
 		w.pending = nil
 		target := w.last
@@ -379,7 +506,7 @@ func (w *wal) run() {
 		}
 		w.mu.Lock()
 		if err != nil {
-			w.err = err
+			w.failLocked(err)
 		} else {
 			w.offset += int64(size)
 			for lsn := w.durable + 1; lsn <= target; lsn++ {
@@ -388,6 +515,7 @@ func (w *wal) run() {
 			w.durable = target
 			w.syncs++
 		}
+		w.wakeSpaceLocked()
 		close(w.changed)
 		w.changed = make(chan struct{})
 		w.mu.Unlock()
@@ -395,7 +523,9 @@ func (w *wal) run() {
 }
 func (w *wal) close() error {
 	w.mu.Lock()
-	last := w.last
+	w.closing = true
+	w.wakeSpaceLocked()
+	last := w.reserved
 	w.mu.Unlock()
 	err := w.flush(last)
 	close(w.stop)
