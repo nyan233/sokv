@@ -4,13 +4,13 @@
 
 SQL 是独立的 Go module `github.com/nyan233/sokv/sql`，TiDB parser 及其依赖由这个 module 管理。仅使用 KV 时，导入 `github.com/nyan233/sokv` 即可。
 
-从已发布的拆分版本安装时，可以用同一个提交号替换下例的 `REVISION`。
+在使用 SQL 的应用中安装：
 
 ```sh
-go get github.com/nyan233/sokv@REVISION github.com/nyan233/sokv/sql@REVISION
+go get github.com/nyan233/sokv/sql
 ```
 
-在本仓库中，SQL 子模块通过本地 `replace` 使用同一 checkout 的 KV 代码，可从仓库根目录运行 `go -C sql test ./...`。发布 SQL 子模块前，应将 `sql/go.mod` 中的 KV 版本升级到包含本次拆分的版本，以避免旧 KV 版本也提供 `github.com/nyan233/sokv/sql` 这个包。
+应用会选用拆分后的 KV 版本。在本仓库中，SQL 子模块通过本地 `replace` 使用同一 checkout 的 KV 代码，可从仓库根目录运行 `go -C sql test ./...`。
 
 ## 快速上手
 
