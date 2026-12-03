@@ -2,24 +2,33 @@ package sokv
 
 import (
 	"bytes"
+	"cmp"
 	"maps"
 	"slices"
 )
 
 type pendingWrite struct {
 	value   []byte
+	kind    entryKind
 	deleted bool
 }
 
 // overlay merges the sorted snapshot with private writes. It also includes keys
 // absent from the shared tree; all returned bytes belong to the caller.
-func (tx *Transaction) overlay(rows []KeyValue, start, end []byte) []KeyValue {
+func (tx *Transaction) overlay(tree uint64, rows []KeyValue, start, end []byte, kind entryKind) []KeyValue {
 	if len(tx.pending) == 0 {
 		return rows
 	}
 	out := make([]KeyValue, 0, len(rows))
 	i := 0
-	for _, key := range slices.Sorted(maps.Keys(tx.pending)) {
+	var keys []string
+	for key := range tx.pending {
+		if key.tree == tree {
+			keys = append(keys, key.key)
+		}
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
 		k := []byte(key)
 		if bytes.Compare(k, start) < 0 || (end != nil && bytes.Compare(k, end) >= 0) {
 			continue
@@ -31,7 +40,7 @@ func (tx *Transaction) overlay(rows []KeyValue, start, end []byte) []KeyValue {
 		if i < len(rows) && bytes.Equal(rows[i].Key, k) {
 			i++
 		}
-		if write := tx.pending[key]; !write.deleted {
+		if write := tx.pending[recordKey{tree, key}]; !write.deleted && write.kind == kind {
 			out = append(out, KeyValue{k, bytes.Clone(write.value)})
 		}
 	}
@@ -43,14 +52,19 @@ func (tx *Transaction) overlay(rows []KeyValue, start, end []byte) []KeyValue {
 // The shared lock manager coordinates both modes and vacuum, closing the race
 // between checking a dependency and publishing the transaction's commit clock.
 func (tx *Transaction) prepareOptimistic() error {
-	keys := make(map[string]struct{}, len(tx.protected)+len(tx.pending))
+	keys := make(map[recordKey]struct{}, len(tx.protected)+len(tx.pending))
 	maps.Copy(keys, tx.protected)
 	for key := range tx.pending {
 		keys[key] = struct{}{}
 	}
-	ordered := slices.Sorted(maps.Keys(keys))
+	ordered := slices.SortedFunc(maps.Keys(keys), func(a, b recordKey) int {
+		if order := cmp.Compare(a.tree, b.tree); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.key, b.key)
+	})
 	for _, key := range ordered {
-		if err := tx.lock([]byte(key)); err != nil {
+		if err := tx.lock(key); err != nil {
 			return err
 		}
 	}
@@ -58,7 +72,11 @@ func (tx *Transaction) prepareOptimistic() error {
 		if err := tx.check(); err != nil {
 			return err
 		}
-		if _, err := tx.validatedHead([]byte(key)); err != nil {
+		tree, err := tx.db.treeFor(key.tree)
+		if err != nil {
+			return tx.fail(err)
+		}
+		if _, err := tx.validatedHead(tree, []byte(key.key)); err != nil {
 			return tx.fail(err)
 		}
 	}
@@ -76,7 +94,11 @@ func (tx *Transaction) prepareOptimistic() error {
 		if !ok {
 			continue
 		}
-		if _, _, err := tx.apply([]byte(key), write.value, write.deleted); err != nil {
+		tree, err := tx.db.treeFor(key.tree)
+		if err != nil {
+			return tx.fail(err)
+		}
+		if _, err := tx.apply(tree, []byte(key.key), write, false); err != nil {
 			return err
 		}
 		if tx.commitHook != nil {

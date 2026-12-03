@@ -1,6 +1,6 @@
 # sokv
 
-一个用 Go 编写的嵌入式有序 KV 库，无需独立服务。支持快照事务、多读多写、范围扫描，以及可选的 [`database/sql` 接入](sql/README.md)。
+一个用 Go 编写的嵌入式有序 KV 库，无需独立服务。支持快照事务、多读多写、范围扫描、同文件多 Bucket，以及可选的 [`database/sql` 接入](sql/README.md)。
 
 ## 快速上手
 
@@ -54,6 +54,8 @@ func main() {
 保存为 `main.go` 后执行 `go run .`，输出 `hello = world (found: true)`。在本仓库中也可直接运行 `go run ./example/kv`。示例数据保存在当前目录的 `data/` 下。
 
 只读事务使用 `db.Begin(ctx, true)`；范围读取使用 `tx.Scan(start, end)`。事务读取 Begin 时的快照和自己的修改。冲突通过错误返回，由调用方决定是否重试；并发策略、配置和泛型 API 见 [KV 使用指南](docs/kv-guide.md)。
+
+需要在同一文件中组织多棵树时，用 `tx.CreateBucketIfNotExists([]byte("users"))` 取得 Bucket，再调用它的 `Get/Put/Scan`；多个 Bucket 的修改可以在同一事务提交。[Bucket 示例与嵌套操作](docs/buckets.md)。
 
 `sokv.Open` 打开的文件数据库默认共用 128 MiB 原始页缓存预算和按 CPU 逻辑线程数配置的 I/O worker。需要独立资源或自定义容量时，用 `NewInstance` 创建实例，再通过 `instance.Open` 创建或打开文件数据库，见[实例配置示例](docs/kv-guide.md#实例与文件数据库)。
 

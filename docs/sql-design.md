@@ -1,6 +1,6 @@
 # SQL 设计与接口语义
 
-[接入示例](../sql/README.md) · [存储引擎设计](storage-design.md) · [性能报告](sql-storage-results.md)
+[接入示例](../sql/README.md) · [存储引擎设计](storage-design.md) · [Bucket/索引性能报告](bucket-index-results.md)
 
 ## 驱动接口
 
@@ -31,16 +31,17 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 语法以所固定的 PingCAP 版本为准，执行语义仍是本包文档中的 sokv SQL 子集，**不宣称 MySQL 行为兼容**。启用 `ANSI_QUOTES` 和 `NO_BACKSLASH_ESCAPES`：双引号继续表示标识符，反斜线在字符串中保持字面值。额外接受反引号、`#` 注释、隐式投影别名、`LIMIT offset, count` 以及 `COUNT(1)`；`SELECT ALL` 和解析器的 SQL_CACHE/SQL_NO_CACHE 标记不改变执行结果，本层没有查询缓存。
 
-表名/列名现在使用 AST 中保留的原始写法，均区分大小写，**不再自动把未加引号的名称转成小写**；SQL 关键字仍不区分大小写。手写 parser 版本创建的未加引号名称已存成小写，导出旧表时请使用该实际名称；当前二进制格式与旧 JSON 表不兼容，见下方存储说明。关键字作为标识符时须加引号。`DEFAULT` 支持 parser 接受的常量，不能使用参数占位符；`--` 注释遵循 MySQL 规则，两个短横后需要空白。
+表名、列名和索引名使用 AST 中保留的原始写法，均区分大小写。SQL 关键字不区分大小写。手写 parser 版本创建的未加引号名称已存成小写，导出旧表时请使用该实际名称。关键字作为标识符时须加引号。`DEFAULT` 支持 parser 接受的常量，不能使用参数占位符。`--` 注释遵循 MySQL 规则，两个短横后需要空白。
 
 ## SQL 子集
 
 | 操作 | 支持内容 |
 | --- | --- |
-| DDL | `CREATE TABLE [IF NOT EXISTS]`、`DROP TABLE [IF EXISTS]`，均可放进事务 |
-| 表约束 | 一个单列 `PRIMARY KEY`，列级或表级声明；`NOT NULL`；常量 `DEFAULT` |
+| DDL | `CREATE TABLE [IF NOT EXISTS]`、`DROP TABLE [IF EXISTS]`、`CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON t (columns)`、`DROP INDEX [IF EXISTS] name ON t`，均可放进事务 |
+| 表约束 | 一个单列 `PRIMARY KEY`，列级或表级声明；`NOT NULL`、`UNIQUE` 和常量 `DEFAULT`；表级 `[UNIQUE] {INDEX\|KEY} [name] (columns)` 及 `UNIQUE (columns)` |
 | 插入 | `INSERT INTO t [(columns)] VALUES (...), (...)` |
 | 查询 | `SELECT *` 或列/标量表达式、`AS`、可选 `FROM`、`WHERE`、`ORDER BY column [ASC/DESC]`、`LIMIT n [OFFSET m]` |
+| 查询计划 | `EXPLAIN SELECT ...` 返回访问路径及使用的索引名 |
 | 聚合 | 单独的 `COUNT(*)` 或 `COUNT(1)`，可带 `AS` 和 `WHERE` |
 | 更新 | `UPDATE t SET c = expression, ... [WHERE ...]`；右侧表达式均读取该行修改前的值 |
 | 删除 | `DELETE FROM t [WHERE ...]` |
@@ -58,40 +59,54 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 | `BOOLEAN`（`BOOL`，以及被 parser 归为相同类型的 `TINYINT(1)`） | bool |
 | `BLOB` | []byte，通过参数传入；空非 nil 切片是空 BLOB，nil 切片是 NULL |
 
-主键仅允许 INTEGER/TEXT，隐含 NOT NULL。编码后的主键（含命名空间和表名）不能超过 KV 的 1 KiB 限制；二进制编码后的整行不能超过 64 MiB，包含行头、NULL 位图及字段长度。INTEGER/REAL 使用原始 64 位表示，TEXT/BLOB 保存原始字节，不转 JSON 或 base64。例如仅含 INTEGER 主键和 BLOB 的两列表，BLOB 最大为 `64 MiB - 19` 字节。
+主键仅允许 INTEGER/TEXT，隐含 NOT NULL。主键编码包含一个类型字节，编码后最多 1 KiB。二进制编码后的整行最多 64 MiB，包含行头、NULL 位图及字段长度。INTEGER/REAL 使用原始 64 位表示，TEXT/BLOB 保存原始字节。例如仅含 INTEGER 主键和 BLOB 的两列表，BLOB 最大为 `64 MiB - 19` 字节。
+
+每表最多 256 个二级索引。未显式命名的索引使用其第一列的列名。同表索引名须唯一，`PRIMARY` 保留给主键。索引支持所有列类型和多列键，编码后的索引键（含非唯一条目的主键后缀）最多 1 KiB。UNIQUE 索引拒绝重复的非 NULL 键，复合键中任一列为 NULL 时可重复。唯一性逐行检查，多行交换时没有延迟验证。
 
 不进行字符串到数值的隐式转换。整数除法向零截断，浮点/整数混合运算输出 REAL，除零报错。混合 INTEGER/REAL 比较保留整数精度。NULL 使用 SQL 三值逻辑：`NULL = NULL` 为 NULL，`WHERE NULL` 不匹配；请使用 `IS NULL`。布尔表达式不承诺短路求值。升序 NULL 在前、降序 NULL 在后；没有 ORDER BY 时不保证输出顺序。ORDER BY 使用源表列名，不解析投影别名或列序号。
 
-暂不支持 JOIN、子查询、GROUP BY、DISTINCT、其他聚合/函数、ALTER TABLE、二级索引、UNIQUE/外键/CHECK、复合主键、自动增长、UPSERT、RETURNING 或保存点。未知语法返回错误。主键更新会检查新键是否已占用；约束即时检查，不提供多行主键交换的延迟唯一性验证。
+暂不支持 JOIN、子查询、GROUP BY、DISTINCT、其他聚合/函数、ALTER TABLE、外键、CHECK、复合主键、表达式索引、前缀索引、降序索引、自动增长、UPSERT、RETURNING 或保存点。
+
+## 查询计划
+
+`EXPLAIN SELECT ...` 返回一行，列名为 `access` 和 `index`。主键路径显示索引名 `PRIMARY`，整表扫描返回 NULL 索引名。执行器对 SELECT、UPDATE 和 DELETE 使用相同的路径选择规则。
+
+- `primary lookup` 根据等值主键读取单行，`primary range` 根据比较界限扫描主键 Bucket。
+- `index lookup` 使用完整的非 NULL 唯一键直接查询索引 Bucket，`index range` 使用二级索引最左列的等值、`IS NULL` 或范围界限。复合索引可使用连续等值列，并在下一列使用范围。例如索引 `(team, score)` 可处理 `team = ? AND score >= ?`。
+- `table scan` 扫描表 Bucket。此路径处理存在潜在计算错误的 AND 子表达式、OR、列间比较以及只有混合 INTEGER/REAL 比较的查询。混合数值比较按精确值执行。
+- `constant` 来自无 FROM 的 SELECT，`empty` 表示主键条件不可能匹配已存键。
+
+候选行仍由原始 WHERE 表达式过滤。索引路径在每次执行时根据事务可见的表结构和参数决定，预编译语句可以跨索引变更使用。ORDER BY 和 LIMIT 在候选行物化后执行。
 
 ## 事务与并发
 
 - `LevelDefault` 和 `LevelSnapshot` 均映射到 sokv 的 Begin 快照，事务能读到自己的未提交写入。支持 `ReadOnly`。其他隔离级别返回 `ErrUnsupported`，不会静默降级。
-- 普通 SELECT 使用 MVCC，不获取表写锁。已有读事务在其他事务提交、删表或删表重建后，继续读取 Begin 时的表结构与行版本。
-- 第一版使用**表级悲观写保护**：所有 DDL/DML 在执行前锁定并重写该表的 catalog 键，锁持续到事务结束。不同表可并发写；同表不同主键目前也不能并发写。KV 原有的更细粒度并发接口保持可用。
-- 重写 catalog 即使字节未变化也生成新 MVCC 版本。因此旧快照尝试写表会返回 `sokv.ErrConflict`，避免范围 UPDATE/DELETE/DROP 遗漏其快照之后提交的行。零行 DML 同样推进版本；读取不推进版本。
+- 普通 SELECT 通过 MVCC 读取 Begin 时的表结构、行和索引，其他事务可以同时修改或重建表及索引。
+- **表级悲观写保护**在执行 DDL/DML 时锁定每表的 catalog 键，锁持续到事务结束。不同表可并发写，写入同一表的事务串行执行。
+- 重写 catalog 即使字节未变化也生成新 MVCC 版本。旧快照尝试写入已变更的表会返回 `sokv.ErrConflict`，因此范围修改和 CREATE INDEX 回填能看到此前已提交的行。零行 DML 同样推进版本。
 - 等待锁沿用 KV 的 wait-die 策略，锁等待支持 context 取消。悲观保护仍可能因锁竞争或快照过旧报冲突，调用方决定是否另开事务，库不会自动重放业务逻辑。
 - 普通读取不登记跨表依赖，**不保证 SQL Serializable**；涉及跨表业务不变量时仍可能发生写倾斜。暂未提供 SQL `FOR UPDATE` 或可选乐观策略。
 
 驱动开始执行一条语句后，解析/绑定、查询、约束、存储或 context 错误会回滚**整个显式事务**，包括此前成功的语句；后续操作返回 `ErrTxAborted`，直到调用方 Commit/Rollback 结束它。失败事务的 Commit 返回错误，Rollback 完成清理。自动提交的多行语句也具有整体原子性，不保留前半部分。尚未到达驱动的 `database/sql` 参数转换/参数数量错误、Prepare 错误，以及调用方 `Rows.Scan` 转换错误不触发这一策略。
 
-`ErrSyntax/ErrConstraint/ErrTableNotFound/ErrTableExists/ErrColumnNotFound/ErrUnsupported/ErrStorageFormat/ErrTxAborted` 可用 `errors.Is` 判断；底层 `sokv.ErrConflict/ErrCommitUnknown` 等身份保留。`ErrCommitUnknown` 仍表示持久化结果不确定，应重开恢复并核对结果，不能把它视作确定回滚。SQL 不回滚应用的外部副作用。
+`ErrSyntax/ErrConstraint/ErrTableNotFound/ErrTableExists/ErrIndexNotFound/ErrIndexExists/ErrColumnNotFound/ErrUnsupported/ErrStorageFormat/ErrTxAborted` 可用 `errors.Is` 判断。底层错误身份保留，例如 `sokv.ErrConflict` 和 `sokv.ErrCommitUnknown`。`ErrCommitUnknown` 表示持久化结果不确定，应重开恢复并核对结果。SQL 事务只管理数据库内的变化。
 
 语句的 context 超时会使所在事务失效；后续回滚需要完成底层撤销和持久化，取消不承诺立即完成所有清理。当前查询先把候选行、排序和结果收集到内存，再交给 `database/sql.Rows`。自动提交查询返回 Rows 前已经释放 KV 快照；显式事务的快照保留到事务结束。
 
 ## 存储与边界
 
-保留键前缀 `\x00sokv.sql/v1/`。catalog 保存表定义和默认值，行键包含表名与主键。应用可在同一个 KV 中使用其他命名空间，**不要直接修改 SQL 前缀下的键**，否则会绕过 schema 和并发保护。
+默认 Bucket 的 `\x00sokv.sql/v1/m/<表名>` 键保存表和索引定义。顶层 `\x00sokv.sql/v1/t/<表名>` Bucket 以主键存放行，每个二级索引使用一个表内子 Bucket。索引值保存主键，索引键由有序列编码组成，允许重复的键在末尾追加主键以区分行。索引列中的 NULL 排在非 NULL 值前，REAL 索引将正负零编码成同一个索引值。应用自有 KV 数据可使用其他名字，应把 `\x00sokv.sql/v1/` 前缀下的键和 Bucket 留给 SQL 层。
 
-SQL v2 **不兼容旧 JSON 表**。访问旧 catalog/row 会返回 `ErrStorageFormat`，`CREATE TABLE IF NOT EXISTS` 也不会把旧格式视为可用的新表。键前缀保持不变是为了能明确识别旧表，而不是让它们悄悄消失。请使用新的数据库目录；要保留旧表时，先用 `3dc6e39` 或对应旧版本导出再导入。本次没有自动迁移或 JSON 回退路径。
+支持多棵树的 KV 格式在打开旧文件时返回格式错误。使用对应旧版本导出数据，再导入新文件。SQL 识别旧 JSON 和 v2 目录记录并返回 `ErrStorageFormat`。
 
-所有多字节整数均为 little-endian；主键在 KV 键中的排序编码保持原样。
+记录值中的多字节整数采用 little-endian。INTEGER 键翻转符号位并按 big-endian 写入。REAL 键使用保持数值顺序的符号变换，TEXT/BLOB 索引键使用带终止符的零字节转义。
 
 | 记录 | 二进制布局 |
 | --- | --- |
 | 行 | `SKR` + 版本 byte `2` + 列数 uint16 + `ceil(列数/8)` 字节 NULL 位图 + 按 schema 顺序排列的非 NULL 值 |
-| catalog | `SKS` + 版本 byte `2` + 列数 uint16 + 主键列序号 uint16 + 各列描述 |
+| catalog | `SKS` + 版本 byte `3` + 列数 uint16 + 主键列序号 uint16 + 各列描述 + 索引数 uint16 + 各索引描述 |
 | 列描述 | 名字字节数 uint8 + UTF-8 名字 + 类型 byte + 标志 byte + 可选非 NULL 默认值 |
+| 索引描述 | 名字字节数 uint8 + UTF-8 名字 + UNIQUE 标志 byte（0/1） + 索引列数 uint16 + 各列序号 uint16 |
 | INTEGER / REAL | 8 字节二补码 / IEEE-754 位模式；保留 int64 极值和浮点负零 |
 | BOOLEAN | 1 字节，只有 0/1 合法 |
 | TEXT / BLOB | uint32 字节长度 + 原始字节；TEXT 必须是有效 UTF-8 |
@@ -100,9 +115,9 @@ SQL v2 **不兼容旧 JSON 表**。访问旧 catalog/row 会返回 `ErrStorageFo
 
 编码先验证并计算总长度，一次分配行缓冲区。解码在分配变长字段前检查长度，并拒绝截断、尾随字节、无效类型/标志、NOT NULL 违例、非法 UTF-8 和非有限浮点值。解码后的 TEXT/BLOB 不借用输入缓冲区，避免上层持有或修改数据时产生别名问题。数据完整性继续依赖 KV 页/WAL 的校验。
 
-表结构、行、DROP 清理全部进入同一个底层事务，持久化、MVCC、撤销、恢复和回收均由现有引擎负责。没有独立 SQL WAL。正常重开和异常进程退出后的恢复均有标准接口测试。
+表结构、行、索引和回填全部进入同一个底层事务。持久化、MVCC、撤销、恢复和回收均由 KV 引擎负责，使用同一份 WAL。正常重开和异常进程退出后的恢复均有标准接口测试。
 
-查询/范围修改目前仍扫描整表，主键等值查询也未下推为点查；LIMIT 不会限制扫描内存。全量结果物化和表级写保护仍限制整体吞吐，SQL 压测不代表底层 KV 的 NVMe 极限。二进制格式与真实 JSON 基线的对比方法见[压测说明](../benchmarks/sql-storage/README.md)，测量结果见[性能报告](sql-storage-results.md)。
+全量结果物化和表级写保护会影响 SQL 吞吐。当前索引查找和维护开销使用 `BenchmarkSQLSecondaryIndex` 测量。引入 Bucket 之前的二进制格式和 JSON 对比见[压测说明](../benchmarks/sql-storage/README.md)及[性能报告](sql-storage-results.md)。
 
 运行验证：
 

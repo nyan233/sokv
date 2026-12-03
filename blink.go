@@ -12,13 +12,19 @@ import (
 // blinkTree uses short page latches and right links on every level. Structural
 // modifications are redo-only system actions; record locks never latch a page.
 type blinkTree struct {
+	*treeStorage
+	meta    uint64
+	root    atomic.Uint64
+	splits  sync.Mutex // structural changes only; ordinary readers/writers remain concurrent
+	compare func([]byte, []byte) int
+}
+
+// Trees within one database share physical pages and the packed-version allocator.
+type treeStorage struct {
 	pool       *bufferPool
-	root       atomic.Uint64
 	next       atomic.Uint64
 	freeMu     sync.Mutex
 	free       []uint64
-	splits     sync.Mutex // structural changes only; ordinary readers/writers remain concurrent
-	compare    func([]byte, []byte) int
 	splitCount atomic.Uint64
 	versions   [16]versionShard
 }
@@ -53,7 +59,7 @@ func (t *blinkTree) newPage(p *diskPage) error {
 	return e
 }
 func (t *blinkTree) setRoot(id uint64) error {
-	f, e := t.pool.pin(0, true)
+	f, e := t.pool.pin(t.meta, true)
 	if e != nil {
 		return e
 	}
@@ -61,7 +67,7 @@ func (t *blinkTree) setRoot(id uint64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	b := binary.LittleEndian.AppendUint64(nil, id)
-	_, e = t.pool.logPage(f, &diskPage{kind: pageMeta, id: 0, payload: b}, logRecord{Kind: logSystem})
+	_, e = t.pool.logPage(f, &diskPage{kind: pageMeta, id: t.meta, payload: b}, logRecord{Kind: logSystem})
 	if e == nil {
 		t.root.Store(id)
 	}
@@ -181,6 +187,7 @@ func (t *blinkTree) change(key []byte, head uint64, r logRecord) (uint64, uint64
 			p.refs = slices.Insert(p.refs, idx, head)
 		}
 		r.Key = key
+		r.Tree = t.meta
 		r.Before = old
 		r.After = head
 		r.Delta = deltaLeafHead
@@ -324,7 +331,7 @@ func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) {
 	}
 }
 
-func (t *blinkTree) writeVersion(tx, previous uint64, value []byte, deleted bool) (uint64, error) {
+func (t *blinkTree) writeVersion(tx, previous uint64, value []byte, kind entryKind, deleted bool) (uint64, error) {
 	const meta = 32
 	if len(value) <= smallVersionLimit {
 		payload := make([]byte, meta, meta+len(value))
@@ -334,6 +341,7 @@ func (t *blinkTree) writeVersion(tx, previous uint64, value []byte, deleted bool
 		if deleted {
 			payload[24] = 1
 		}
+		payload[26] = byte(kind)
 		return t.writeSmallVersion(tx, append(payload, value...))
 	}
 	capacity := PageSize - pageHeaderSize - meta
@@ -354,6 +362,7 @@ func (t *blinkTree) writeVersion(tx, previous uint64, value []byte, deleted bool
 		if deleted {
 			payload[24] = 1
 		}
+		payload[26] = byte(kind)
 		lo := min(i*capacity, len(value))
 		hi := min(lo+capacity, len(value))
 		payload = append(payload, value[lo:hi]...)

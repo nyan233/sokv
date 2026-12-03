@@ -423,10 +423,11 @@ func TestOptimisticCommitWaitCancellation(t *testing.T) {
 	deadline := time.After(3 * time.Second)
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
-	shard := db.locks.shard("a-free")
+	key := recordKey{key: "a-free"}
+	shard := db.locks.shard(key)
 	for {
 		shard.mu.Lock()
-		owner := shard.owners["a-free"]
+		owner := shard.owners[key]
 		shard.mu.Unlock()
 		if owner == tx.id {
 			break

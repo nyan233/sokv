@@ -50,6 +50,9 @@ func compileSQL(query string) (*program, error) {
 	if err := c.statement(nodes[0], out); err != nil {
 		return nil, err
 	}
+	if out.where != nil {
+		out.terms, _ = indexTerms(nil, out.where.code)
+	}
 	return out, nil
 }
 
@@ -188,13 +191,15 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 				case ast.ColumnOptionNotNull:
 					d.column.NotNull = true
 				case ast.ColumnOptionNull:
+				case ast.ColumnOptionUniqKey:
+					p.indexes = append(p.indexes, indexDefinition{name: d.column.Name, columns: []string{d.column.Name}, unique: true})
 				case ast.ColumnOptionDefaultValue:
 					d.def, err = c.expression(opt.Expr)
 					if err != nil {
 						return err
 					}
 				default:
-					return unsupported("column constraints/options other than PRIMARY KEY, NULL, NOT NULL and DEFAULT")
+					return unsupported("column constraints/options other than PRIMARY KEY, UNIQUE, NULL, NOT NULL and DEFAULT")
 				}
 			}
 			if seen[ast.ColumnOptionNull] && seen[ast.ColumnOptionNotNull] {
@@ -203,19 +208,34 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 			p.definitions = append(p.definitions, d)
 		}
 		for _, con := range n.Constraints {
-			if con.Tp != ast.ConstraintPrimaryKey || len(con.Keys) != 1 || con.Option != nil || con.Refer != nil || con.Expr != nil || con.IfNotExists {
-				return unsupported("table constraints other than a single-column PRIMARY KEY")
+			if con.Option != nil && !con.Option.IsEmpty() || con.Refer != nil || con.Expr != nil || con.IfNotExists {
+				return unsupported("table constraint options")
 			}
-			key := con.Keys[0]
-			if key.Expr != nil || key.Length != types.UnspecifiedLength || key.Desc {
-				return unsupported("primary key expressions, prefixes or ordering")
-			}
-			col, err := columnName(key.Column)
-			if err != nil {
-				return err
-			}
-			if err = primary(col); err != nil {
-				return err
+			switch con.Tp {
+			case ast.ConstraintPrimaryKey:
+				if len(con.Keys) != 1 {
+					return unsupported("composite primary keys")
+				}
+				columns, err := indexColumns(con.Keys)
+				if err != nil {
+					return err
+				}
+				if err = primary(columns[0]); err != nil {
+					return err
+				}
+			case ast.ConstraintKey, ast.ConstraintIndex, ast.ConstraintUniq, ast.ConstraintUniqKey, ast.ConstraintUniqIndex:
+				columns, err := indexColumns(con.Keys)
+				if err != nil {
+					return err
+				}
+				indexName, err := name(cmp.Or(con.Name, columns[0]))
+				if err != nil {
+					return err
+				}
+				unique := con.Tp == ast.ConstraintUniq || con.Tp == ast.ConstraintUniqKey || con.Tp == ast.ConstraintUniqIndex
+				p.indexes = append(p.indexes, indexDefinition{name: indexName, columns: columns, unique: unique})
+			default:
+				return unsupported("table constraints other than PRIMARY KEY, INDEX and UNIQUE")
 			}
 		}
 		p.code = []opcode{opCreateTable}
@@ -228,7 +248,41 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 			return err
 		}
 		p.conditional = n.IfExists
-		p.code = []opcode{opOpenWrite, opBind, opScan, opDelete, opDropTable}
+		p.code = []opcode{opDropTable}
+	case *ast.CreateIndexStmt:
+		if n.LockAlg != nil || n.IndexOption != nil && !n.IndexOption.IsEmpty() || n.KeyType != ast.IndexKeyTypeNone && n.KeyType != ast.IndexKeyTypeUnique {
+			return unsupported("CREATE INDEX options other than UNIQUE and IF NOT EXISTS")
+		}
+		p.table, err = tableName(n.Table)
+		if err != nil {
+			return err
+		}
+		indexName, err := name(n.IndexName)
+		if err != nil {
+			return err
+		}
+		columns, err := indexColumns(n.IndexPartSpecifications)
+		if err != nil {
+			return err
+		}
+		p.conditional = n.IfNotExists
+		p.indexes = []indexDefinition{{name: indexName, columns: columns, unique: n.KeyType == ast.IndexKeyTypeUnique}}
+		p.code = []opcode{opOpenWrite, opCreateIndex}
+	case *ast.DropIndexStmt:
+		if n.LockAlg != nil || n.IsHypo {
+			return unsupported("DROP INDEX options other than IF EXISTS")
+		}
+		p.table, err = tableName(n.Table)
+		if err != nil {
+			return err
+		}
+		indexName, err := name(n.IndexName)
+		if err != nil {
+			return err
+		}
+		p.conditional = n.IfExists
+		p.indexes = []indexDefinition{{name: indexName}}
+		p.code = []opcode{opOpenWrite, opDropIndex}
 	case *ast.InsertStmt:
 		if n.IsReplace || n.IgnoreErr || n.Setlist || n.Priority != mysql.NoPriority || len(n.OnDuplicate) > 0 || n.Select != nil || len(n.TableHints) > 0 || len(n.PartitionNames) > 0 {
 			return unsupported("REPLACE, INSERT IGNORE/SET/SELECT, hints or ON DUPLICATE KEY")
@@ -300,10 +354,37 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 		p.code = []opcode{opOpenWrite, opBind, opScan, opFilter, opDelete}
 	case *ast.SelectStmt:
 		return c.selectStatement(n, p)
+	case *ast.ExplainStmt:
+		selectStmt, ok := n.Stmt.(*ast.SelectStmt)
+		if !ok || n.Analyze || n.Format != "row" {
+			return unsupported("EXPLAIN supports a plain SELECT")
+		}
+		if err := c.selectStatement(selectStmt, p); err != nil {
+			return err
+		}
+		p.code = append(p.code[:slices.Index(p.code, opBind)+1], opExplain)
 	default:
 		return unsupported(fmt.Sprintf("statement %T", node))
 	}
 	return nil
+}
+
+func indexColumns(parts []*ast.IndexPartSpecification) ([]string, error) {
+	if len(parts) == 0 || len(parts) > 256 {
+		return nil, fmt.Errorf("%w: expected 1..256 index columns", ErrConstraint)
+	}
+	columns := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part.Expr != nil || part.Length != types.UnspecifiedLength || part.Desc {
+			return nil, unsupported("index expressions, prefixes or descending keys")
+		}
+		column, err := columnName(part.Column)
+		if err != nil {
+			return nil, err
+		}
+		columns = append(columns, column)
+	}
+	return columns, nil
 }
 
 func columnType(t *types.FieldType) (string, error) {

@@ -28,11 +28,12 @@ const (
 )
 const logHeaderSize = 96
 
-var walMagic = []byte("SOKVLG06")
+var walMagic = []byte("SOKVLG07")
 
 type logRecord struct {
 	Kind, Delta                                  uint8
 	LSN, Tx, Prev, UndoNext, Page, Before, After uint64
+	Tree                                         uint64 // stable metadata page for logical undo
 	Key, Data                                    []byte
 }
 
@@ -73,7 +74,7 @@ func encodeRecord(r logRecord) []byte {
 		b[25] = codec
 		binary.LittleEndian.PutUint32(b[28:], uint32(len(r.Data)))
 	}
-	for i, v := range []uint64{r.Page, r.Tx, r.Prev, r.UndoNext, r.Before, r.After, r.LSN} {
+	for i, v := range []uint64{r.Page, r.Tx, r.Prev, r.UndoNext, r.Before, r.After, r.LSN, r.Tree} {
 		binary.LittleEndian.PutUint64(b[32+i*8:], v)
 	}
 	copy(b[logHeaderSize:], data)
@@ -97,7 +98,7 @@ func decodeRecord(b []byte) (logRecord, error) {
 	if r.Kind < logBegin || r.Kind > logReclaim || b[25] > 2 || b[27] != 0 || (r.Delta != 0 && b[25] != 0) {
 		return r, ErrCorrupt
 	}
-	v := []*uint64{&r.Page, &r.Tx, &r.Prev, &r.UndoNext, &r.Before, &r.After, &r.LSN}
+	v := []*uint64{&r.Page, &r.Tx, &r.Prev, &r.UndoNext, &r.Before, &r.After, &r.LSN, &r.Tree}
 	for i, p := range v {
 		*p = binary.LittleEndian.Uint64(b[32+i*8:])
 	}

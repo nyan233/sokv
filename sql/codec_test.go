@@ -96,6 +96,7 @@ func TestBinaryRowGoldenAndNullBitmap(t *testing.T) {
 
 func TestBinarySchemaDefaults(t *testing.T) {
 	s := codecSchema()
+	s.Indexes = []indexSchema{{name: "by_text", columns: []int{1}}, {name: "by_real_blob", columns: []int{2, 4}, unique: true}}
 	s.Columns[1].HasDefault = true
 	s.Columns[1].Default = nil
 	s.Columns[2].HasDefault = true
@@ -136,6 +137,7 @@ func TestBinarySchemaDefaults(t *testing.T) {
 
 func TestBinaryDecoderRejectsMalformedRecords(t *testing.T) {
 	s := codecSchema()
+	s.Indexes = []indexSchema{{name: "by_text_real", columns: []int{1, 2}, unique: true}}
 	row, err := encodeRow(s, []driver.Value{int64(7), "text", 1.25, true, []byte{1, 2}})
 	codecMust(t, err)
 	catalog, err := encodeSchema(s)
@@ -175,6 +177,23 @@ func TestBinaryDecoderRejectsMalformedRecords(t *testing.T) {
 	if _, err := decodeRow(s, unknown); !errors.Is(err, ErrStorageFormat) {
 		t.Fatal(err)
 	}
+	legacy := bytes.Clone(catalog)
+	legacy[3] = 2
+	if _, err := decodeSchema(legacy); !errors.Is(err, ErrStorageFormat) {
+		t.Fatal(err)
+	}
+	for _, change := range []func([]byte){
+		func(data []byte) { data[len(data)-7] = 2 }, // Unsupported uniqueness flag.
+		func(data []byte) { binary.LittleEndian.PutUint16(data[len(data)-6:], 0) },
+		func(data []byte) { binary.LittleEndian.PutUint16(data[len(data)-2:], 1) }, // Repeated ordinal.
+		func(data []byte) { binary.LittleEndian.PutUint16(data[len(data)-2:], 5) },
+	} {
+		data := bytes.Clone(catalog)
+		change(data)
+		if _, err := decodeSchema(data); !errors.Is(err, sokv.ErrCorrupt) {
+			t.Fatalf("accepted invalid index descriptor: %v", err)
+		}
+	}
 }
 
 func TestBinaryRowSizeLimit(t *testing.T) {
@@ -206,7 +225,7 @@ func FuzzBinaryStorage(f *testing.F) {
 	f.Add(row)
 	f.Add(catalog)
 	f.Add([]byte("SKR\x02"))
-	f.Add([]byte("SKS\x02"))
+	f.Add([]byte("SKS\x03"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > 65536 {
 			return

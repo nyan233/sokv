@@ -54,6 +54,9 @@ func (db *DB) Vacuum() (stats VacuumStats, err error) {
 	if err = db.reclaimRetired(&stats); err != nil {
 		return stats, err
 	}
+	if err = db.sweepBucketTrees(&stats); err != nil {
+		return stats, fmt.Errorf("vacuum sweep: %w", err)
+	}
 	// Flush concurrently with transactions. The checkpoint's dirty-page table
 	// retains redo for pages modified after the flush snapshot.
 	if err = db.pool.flush(); err != nil {
@@ -82,29 +85,44 @@ func (db *DB) pruneVersions(candidates map[uint64]txState, stats *VacuumStats) e
 	epoch, _ := db.enterRead()
 	defer db.leaveRead(epoch)
 	horizon := db.horizon()
-	rows, err := db.tree.scan(nil, nil)
+	trees := []*blinkTree{db.tree}
+	db.treesMu.Lock()
+	trees = append(trees, slices.Collect(maps.Values(db.trees))...)
+	db.treesMu.Unlock()
+	creators := make(map[uint64]bool)
+	for _, tree := range trees {
+		if err := db.pruneTree(tree, horizon, creators, stats); err != nil {
+			return err
+		}
+	}
+	db.deferUnusedStates(candidates, creators)
+	return nil
+}
+
+func (db *DB) pruneTree(tree *blinkTree, horizon uint64, creators map[uint64]bool, stats *VacuumStats) error {
+	rows, err := tree.scan(nil, nil)
 	if err != nil {
 		return err
 	}
-	creators := make(map[uint64]bool)
 	for _, row := range rows {
 		db.checkpointMu.RLock()
-		if db.locks.tryVacuum(string(row.key)) {
-			err = db.pruneKey(row.key, horizon, stats)
-			db.locks.releaseVacuum(string(row.key))
+		key := recordKey{tree.meta, string(row.key)}
+		if db.locks.tryVacuum(key) {
+			err = db.pruneKey(tree, row.key, horizon, stats)
+			db.locks.releaseVacuum(key)
 		}
 		db.checkpointMu.RUnlock()
 		if err != nil {
 			return err
 		}
-		head, e := db.tree.head(row.key)
-		if e != nil {
-			return e
+		head, err := tree.head(row.key)
+		if err != nil {
+			return err
 		}
 		for head != 0 {
-			p, e := db.tree.loadVersion(head)
-			if e != nil {
-				return e
+			p, err := tree.loadVersion(head)
+			if err != nil {
+				return err
 			}
 			if p.payload[25] != 1 {
 				creators[binary.LittleEndian.Uint64(p.payload)] = true
@@ -112,21 +130,25 @@ func (db *DB) pruneVersions(candidates map[uint64]txState, stats *VacuumStats) e
 			head = binary.LittleEndian.Uint64(p.payload[8:])
 		}
 	}
+	return nil
+}
+
+func (db *DB) deferUnusedStates(candidates map[uint64]txState, creators map[uint64]bool) {
 	db.stateMu.Lock()
 	defer db.stateMu.Unlock()
-	for id, s := range candidates {
-		if (s.State == "committed" || s.State == "aborted") && !creators[id] {
+	for id, state := range candidates {
+		if (state.State == "committed" || state.State == "aborted") && !creators[id] {
 			db.retiredStates = append(db.retiredStates, retiredState{id, db.readEpoch})
 		}
 	}
-	return nil
 }
-func (db *DB) pruneKey(key []byte, horizon uint64, stats *VacuumStats) error {
-	head, err := db.tree.head(key)
+
+func (db *DB) pruneKey(tree *blinkTree, key []byte, horizon uint64, stats *VacuumStats) error {
+	head, err := tree.head(key)
 	if err != nil || head == 0 {
 		return err
 	}
-	p, err := db.tree.loadVersion(head)
+	p, err := tree.loadVersion(head)
 	if err != nil {
 		return err
 	}
@@ -143,7 +165,7 @@ func (db *DB) pruneKey(key []byte, horizon uint64, stats *VacuumStats) error {
 		return err
 	}
 	if p.payload[24] != 0 {
-		if _, _, err = db.tree.change(key, 0, logRecord{Kind: logSystem}); err != nil {
+		if _, _, err = tree.change(key, 0, logRecord{Kind: logSystem}); err != nil {
 			return err
 		}
 		stats.RemovedKeys++
@@ -207,6 +229,9 @@ func (db *DB) versionPages(head uint64, history bool) ([]uint64, error) {
 		seen[head] = true
 		pages = append(pages, head)
 		previous := binary.LittleEndian.Uint64(p.payload[8:])
+		if entryKind(p.payload[26]) == entryBucket {
+			db.bucketSweep.Store(true)
+		}
 		next := p.right
 		for next != 0 {
 			ref := next << versionSlotBits
@@ -236,6 +261,10 @@ func (db *DB) reclaimRetired(stats *VacuumStats) error {
 	// readers never take it, and writers can continue on unrelated keys/pages.
 	db.checkpointMu.RLock()
 	defer db.checkpointMu.RUnlock()
+	return db.reclaimRetiredLocked(stats)
+}
+
+func (db *DB) reclaimRetiredLocked(stats *VacuumStats) error {
 	db.stateMu.Lock()
 	oldest := db.readEpoch + 1
 	for id := range db.readers {
@@ -280,6 +309,10 @@ func (db *DB) reclaimRetired(stats *VacuumStats) error {
 		}
 		stats.ReclaimedSlots += len(retired)
 	}
+	return db.reclaimPages(ready, stats)
+}
+
+func (db *DB) reclaimPages(ready []uint64, stats *VacuumStats) error {
 	// Bound each reclamation log frame; no page becomes allocatable before force.
 	for len(ready) > 0 {
 		n := min(len(ready), 256)
@@ -343,80 +376,157 @@ func (db *DB) vacuumCheckpoint() (uint64, error) {
 	return keep, nil
 }
 
-// reachablePages is the offline restart sweep, before any transaction is
-// admitted. It follows tree/sibling edges and retained version/overflow chains.
-func (db *DB) reachablePages() (map[uint64]bool, map[uint64]bool, error) {
-	marked, creators := make(map[uint64]bool), make(map[uint64]bool)
-	stack := []uint64{0}
-	var versions []uint64
-	for len(stack) != 0 {
-		id := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if marked[id] {
-			continue
-		}
-		if id >= db.tree.next.Load() {
-			return nil, nil, ErrCorrupt
-		}
-		p, err := db.tree.loadPage(id)
-		if err != nil {
-			return nil, nil, err
-		}
-		marked[id] = true
-		if p.right != 0 {
-			stack = append(stack, p.right)
-		}
-		switch p.kind {
-		case pageMeta:
-			if id != 0 || len(p.payload) != 8 {
-				return nil, nil, ErrCorrupt
-			}
-			stack = append(stack, binary.LittleEndian.Uint64(p.payload))
-		case pageBranch:
-			stack = append(stack, p.refs...)
-		case pageLeaf:
-			versions = append(versions, p.refs...)
-		default:
-			return nil, nil, ErrCorrupt
+// sweepBucketTrees reclaims detached trees, abandoned allocations and orphaned
+// packed slots when no transaction can still reach an older directory entry.
+// Other vacuum work remains online when there is an active transaction.
+func (db *DB) sweepBucketTrees(stats *VacuumStats) error {
+	if !db.bucketSweep.Load() {
+		return nil
+	}
+	db.checkpointMu.Lock()
+	defer db.checkpointMu.Unlock()
+	db.stateMu.Lock()
+	quiescent := len(db.readers) == 0
+	db.stateMu.Unlock()
+	if !quiescent {
+		return nil
+	}
+	if err := db.reclaimRetiredLocked(stats); err != nil {
+		return err
+	}
+	marked, creators, err := db.reachablePages(nil)
+	if err != nil {
+		return err
+	}
+	db.treesMu.Lock()
+	for id := range db.trees {
+		if !marked[id] {
+			delete(db.trees, id)
 		}
 	}
+	db.treesMu.Unlock()
+	for _, id := range db.tree.free {
+		marked[id] = true // a prior durable reclaim already put this ID on the free list
+	}
+	var ready []uint64
+	for id := uint64(1); id < db.tree.next.Load(); id++ {
+		if !marked[id] {
+			ready = append(ready, id)
+		}
+	}
+	if err := db.reclaimPages(ready, stats); err != nil {
+		return err
+	}
+	db.stateMu.Lock()
+	for id, state := range db.states {
+		if (state.State == "committed" || state.State == "aborted") && !creators[id] {
+			delete(db.states, id)
+			stats.RemovedTransactions++
+		}
+	}
+	db.stateMu.Unlock()
+	db.bucketSweep.Store(false)
+	return nil
+}
+
+// reachablePages follows every retained version, including child tree roots.
+// It runs before admitting transactions in recovery or while Begin is gated in
+// quiescent vacuum. Recovery can request one split repair for each reachable tree.
+func (db *DB) reachablePages(repaired map[uint64]bool) (map[uint64]bool, map[uint64]bool, error) {
+	marked, creators := make(map[uint64]bool), make(map[uint64]bool)
+	meta := []uint64{0}
+	var pages, versions []uint64
 	live := make(map[uint64]bool)
 	packed := make(map[uint64]bool)
-	for len(versions) != 0 {
-		ref := versions[len(versions)-1]
-		versions = versions[:len(versions)-1]
-		if ref == 0 || live[ref] {
-			continue
-		}
-		live[ref] = true
-		p, err := db.tree.loadVersion(ref)
-		if err != nil {
-			return nil, nil, err
-		}
-		id := ref >> versionSlotBits
-		marked[id] = true
-		if ref&versionSlotMask != 0 {
-			packed[id] = true
-		}
-		if p.payload[25] != 1 {
-			creators[binary.LittleEndian.Uint64(p.payload)] = true
-		}
-		versions = append(versions, binary.LittleEndian.Uint64(p.payload[8:]))
-		next := p.right
-		for next != 0 {
-			if marked[next] {
+	for len(meta)+len(pages)+len(versions) != 0 {
+		switch {
+		case len(meta) != 0:
+			id := meta[len(meta)-1]
+			meta = meta[:len(meta)-1]
+			tree, err := db.treeFor(id)
+			if err != nil {
+				return nil, nil, err
+			}
+			if marked[id] {
+				continue
+			}
+			if repaired != nil && !repaired[id] {
+				if err := tree.repairSplits(); err != nil {
+					return nil, nil, err
+				}
+				repaired[id] = true
+			}
+			marked[id] = true
+			pages = append(pages, tree.root.Load())
+		case len(pages) != 0:
+			id := pages[len(pages)-1]
+			pages = pages[:len(pages)-1]
+			if id == 0 || id >= db.tree.next.Load() {
 				return nil, nil, ErrCorrupt
 			}
-			marked[next] = true
-			part, err := db.tree.loadPage(next)
-			if err != nil || part.kind != pageOverflow {
+			if marked[id] {
+				continue
+			}
+			p, err := db.tree.loadPage(id)
+			if err != nil {
+				return nil, nil, err
+			}
+			marked[id] = true
+			if p.right != 0 {
+				pages = append(pages, p.right)
+			}
+			switch p.kind {
+			case pageBranch:
+				pages = append(pages, p.refs...)
+			case pageLeaf:
+				versions = append(versions, p.refs...)
+			default:
 				return nil, nil, ErrCorrupt
 			}
-			next = part.right
+		default:
+			ref := versions[len(versions)-1]
+			versions = versions[:len(versions)-1]
+			if ref == 0 || live[ref] {
+				continue
+			}
+			live[ref] = true
+			p, err := db.tree.loadVersion(ref)
+			if err != nil {
+				return nil, nil, err
+			}
+			id := ref >> versionSlotBits
+			marked[id] = true
+			if ref&versionSlotMask != 0 {
+				packed[id] = true
+			}
+			if p.payload[25] != 1 {
+				creators[binary.LittleEndian.Uint64(p.payload)] = true
+			}
+			if entryKind(p.payload[26]) == entryBucket && p.payload[24] == 0 {
+				meta = append(meta, binary.LittleEndian.Uint64(p.payload[32:]))
+			}
+			versions = append(versions, binary.LittleEndian.Uint64(p.payload[8:]))
+			next := p.right
+			for next != 0 {
+				if marked[next] || next >= db.tree.next.Load() {
+					return nil, nil, ErrCorrupt
+				}
+				marked[next] = true
+				part, err := db.tree.loadPage(next)
+				if err != nil || part.kind != pageOverflow {
+					return nil, nil, ErrCorrupt
+				}
+				next = part.right
+			}
 		}
 	}
-	// Rebuild packed-page allocation metadata and remove orphan slots from
-	// interrupted writes/undo. Restart has no readers; stable live slots survive.
+	// Both sweep paths have exclusive access. Reset the bins so an entirely
+	// orphaned packed page cannot be used after its ID is handed back.
+	for i := range db.tree.versions {
+		s := &db.tree.versions[i]
+		s.free = nil
+		clear(s.bins[:])
+	}
 	for id := range packed {
 		p, err := db.tree.loadPage(id)
 		if err != nil || int(p.level) >= len(db.tree.versions) {

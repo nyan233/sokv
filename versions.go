@@ -32,7 +32,7 @@ func (t *blinkTree) loadVersion(ref uint64) (versionView, error) {
 		if p.kind != pageVersion || len(p.payload) < 32 {
 			return versionView{}, ErrCorrupt
 		}
-		return versionView{p.payload, p.right}, nil
+		return checkedVersion(p.payload, p.right)
 	}
 	if p.kind != pageVersions || len(p.payload) < 2 {
 		return versionView{}, ErrCorrupt
@@ -46,7 +46,31 @@ func (t *blinkTree) loadVersion(ref uint64) (versionView, error) {
 	if off < 2+4*count || size < 32 || off > len(p.payload) || size > len(p.payload)-off {
 		return versionView{}, ErrCorrupt
 	}
-	return versionView{payload: p.payload[off : off+size]}, nil
+	return checkedVersion(p.payload[off:off+size], 0)
+}
+
+func checkedVersion(payload []byte, right uint64) (versionView, error) {
+	switch entryKind(payload[26]) {
+	case entryValue:
+	case entryBucket:
+		if !validBucketVersion(payload, right) {
+			return versionView{}, ErrCorrupt
+		}
+	default:
+		return versionView{}, ErrCorrupt
+	}
+	return versionView{payload: payload, right: right}, nil
+}
+
+func validBucketVersion(payload []byte, right uint64) bool {
+	if right != 0 {
+		return false
+	}
+	length := binary.LittleEndian.Uint64(payload[16:])
+	if payload[24] == 1 {
+		return length == 0 && len(payload) == 32
+	}
+	return payload[24] == 0 && length == 8 && len(payload) == 40 && binary.LittleEndian.Uint64(payload[32:]) != 0
 }
 
 func versionSlots(p *diskPage) ([][]byte, error) {

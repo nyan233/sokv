@@ -293,3 +293,93 @@ func BenchmarkSQLStorage(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkSQLSecondaryIndex(b *testing.B) {
+	for _, workload := range []string{"lookup", "insert"} {
+		b.Run(workload, func(b *testing.B) {
+			for _, indexed := range []bool{false, true} {
+				name := "table_scan"
+				if indexed {
+					name = "secondary_index"
+				} else if workload == "insert" {
+					name = "primary_only"
+				}
+				b.Run(name, func(b *testing.B) {
+					if workload == "insert" {
+						benchmarkIndexedInsert(b, indexed)
+					} else {
+						benchmarkIndexedLookup(b, indexed)
+					}
+				})
+			}
+		})
+	}
+}
+
+func benchmarkIndexedLookup(b *testing.B, indexed bool) {
+	const rowCount = 2048
+	db, _, _ := storageBenchDB(b)
+	insert := storageBenchCreate(b, db, "bench")
+	if indexed {
+		_, err := db.Exec("CREATE INDEX by_name ON bench (name)")
+		benchMust(b, err)
+	}
+	tx, err := db.Begin()
+	benchMust(b, err)
+	defer tx.Rollback()
+	stmt := tx.Stmt(insert)
+	defer stmt.Close()
+	names := make([]string, rowCount)
+	for i := range names {
+		row := storageBenchRow(i, 128)
+		names[i] = row[1].(string)
+		benchMust(b, storageBenchInsert(stmt, row))
+	}
+	benchMust(b, tx.Commit())
+	const query = "SELECT id FROM bench WHERE name = ?"
+	var access string
+	var index stdsql.NullString
+	benchMust(b, db.QueryRow("EXPLAIN "+query, names[0]).Scan(&access, &index))
+	if indexed && (access != "index range" || index.String != "by_name") || !indexed && access != "table scan" {
+		b.Fatalf("unexpected access path %q with index %v", access, index)
+	}
+	find, err := db.Prepare(query)
+	benchMust(b, err)
+	defer find.Close()
+	var id int
+	benchMust(b, find.QueryRow(names[0]).Scan(&id))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		want := (i * 29) % rowCount
+		benchMust(b, find.QueryRow(names[want]).Scan(&id))
+		if id != want {
+			b.Fatalf("lookup returned %d, want %d", id, want)
+		}
+	}
+}
+
+func benchmarkIndexedInsert(b *testing.B, indexed bool) {
+	db, _, _ := storageBenchDB(b)
+	insert := storageBenchCreate(b, db, "bench")
+	if indexed {
+		_, err := db.Exec("CREATE INDEX by_name ON bench (name)")
+		benchMust(b, err)
+	}
+	rows := make([][]driver.Value, b.N)
+	for i := range rows {
+		rows[i] = storageBenchRow(i, 128)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for _, row := range rows {
+		benchMust(b, storageBenchInsert(insert, row))
+	}
+	b.StopTimer()
+	var count, id int
+	benchMust(b, db.QueryRow("SELECT COUNT(*) FROM bench").Scan(&count))
+	benchMust(b, db.QueryRow("SELECT id FROM bench WHERE name = ?", rows[len(rows)-1][1]).Scan(&id))
+	if count != b.N || id != b.N-1 {
+		b.Fatalf("expected %d rows with final ID %d, got %d rows with final ID %d", b.N, b.N-1, count, id)
+	}
+}

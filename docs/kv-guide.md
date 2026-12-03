@@ -35,6 +35,10 @@ func main() {
 
 泛型入口 `NewBTreeDisk[K,V](config, keyCodec, valueCodec)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 在 `api.go` 中封装当前 B-link/MVCC 引擎，可参考[泛型示例](../example/quick_start.go)。`DB.Begin(ctx, readOnly)` 和泛型 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。`Uint64Codec` 的大端编码保持数值顺序；JSON 编码不保证任意类型的语义排序。
 
+## 同文件多 Bucket
+
+`tx.CreateBucketIfNotExists(name)` 创建或打开一棵独立 B-link 树，`tx.Bucket(name)` 打开已有树。Bucket 支持同名的 KV 方法和嵌套 Bucket 操作；默认 `tx.Get/Put` 继续操作默认树。一个事务可以原子修改多个 Bucket，各树共用文件 WAL 和页分配器，名称及内容都保持 Begin 快照与自身写入语义。普通 `Scan` 不列出子 Bucket，用 `BucketNames()` 枚举；[完整示例与生命周期说明](buckets.md)。
+
 ## 实例与文件数据库
 
 `Instance` 管理共享资源，`DB` 表示一个文件数据库。`sokv.Open` 使用进程内的 `sokv.DefaultInstance()`；默认实例的所有文件数据库共用 **16,384 页，即 128 MiB 原始页数据**的缓存预算。页面按需分配，热点文件可以使用其他文件闲置的容量。
@@ -117,7 +121,7 @@ return tx.Commit()
 
 `Commit` 返回冲突时已回滚并关闭事务；在 `Put/Delete/GetForUpdate` 提前返回冲突后，应调用 `Close/Rollback` 释放已持有的资源，也可调用 `Commit` 完成失败清理。是否开始新事务由调用者决定，库不会自动重试业务回调，也无法撤销用户代码的外部副作用。泛型入口使用 `TxOption{IsWriteTx: true, Concurrency: sokv.Optimistic}`，并提供同名 `GetForUpdate` 方法。
 
-乐观模式复制并暂存每个键的最终写入，重复修改会合并，准备期间不追加事务 WAL。提交时先锁定并验证全部依赖，再接入原有 ARIES 写入路径；应用期间仍可 checkpoint，失败后由 ARIES 撤销已经应用的部分。事务键锁会覆盖应用写入与持久化的整个阶段，大事务提交仍可能长时间持锁。验证和加锁工作随受保护键与写入键数量增长，不能把一次 `Commit` 调用视作常数开销。
+乐观模式复制并暂存每个键的最终写入，重复修改会合并，普通 KV 准备期间不追加事务 WAL；创建 Bucket 可以提前写入只 redo 的树结构页，目录条目仍在提交阶段发布。提交时先锁定并验证全部依赖，再接入原有 ARIES 写入路径；应用期间仍可 checkpoint，失败后由 ARIES 撤销已经应用的部分。事务键锁会覆盖应用写入与持久化的整个阶段，大事务提交仍可能长时间持锁。验证和加锁工作随受保护键与写入键数量增长，不能把一次 `Commit` 调用视作常数开销。
 
 - 同一事务内的方法会串行执行，不同事务可以并发。事务回调抛出 panic 时会回滚并继续传播 panic。
 - `Commit` 的持久化屏障失败会返回 `ErrCommitUnknown`；数据库进入故障状态，需重开恢复后核对结果，不能盲目重试具有外部副作用的业务。

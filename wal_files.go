@@ -13,8 +13,8 @@ import (
 
 const walBankHeaderSize = directio.Alignment
 
-var controlMagic = []byte("SOKVCT06")
-var bankMagic = []byte("SOKVBK06")
+var controlMagic = []byte("SOKVCT07")
+var bankMagic = []byte("SOKVBK07")
 var ErrFormat = errors.New("sokv: unsupported database format; create a new database")
 
 type walAnchor struct {
@@ -82,6 +82,9 @@ func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFil
 		if e != nil {
 			return fail(e)
 		}
+		if bytes.HasPrefix(b[:n], []byte("SOKVCT06")) {
+			return fail(ErrFormat)
+		}
 		if n != len(b) {
 			continue
 		}
@@ -102,6 +105,16 @@ func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFil
 		}
 		if !emptyData || n0 > walBankHeaderSize || n1 != 0 {
 			return fail(fmt.Errorf("%w: missing WAL control record", ErrFormat))
+		}
+		if n0 != 0 {
+			b := directio.Aligned(walBankHeaderSize)
+			n, err := s.banks[0].ReadAt(b, 0).Wait()
+			if err != nil {
+				return fail(err)
+			}
+			if bytes.HasPrefix(b[:n], []byte("SOKVBK06")) {
+				return fail(ErrFormat)
+			}
 		}
 		a := walAnchor{Generation: 1, Base: 1, Bank: 0}
 		if err = writeAligned(s.banks[0], storageHeader(bankMagic, a), 0); err != nil {

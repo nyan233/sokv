@@ -1,6 +1,6 @@
 # sokv/sql
 
-在 sokv 上使用标准 `database/sql`：支持基础建表、插入、查询、更新和删除，无需启动 SQL 服务。
+在 sokv 上使用标准 `database/sql`，无需启动 SQL 服务。一个文件数据库可以包含多个表，每个表和二级索引各使用一棵独立的 Bucket B-tree。
 
 ## 快速上手
 
@@ -21,7 +21,8 @@ func example(kv *sokv.DB) error {
 
     if _, err := db.Exec(`CREATE TABLE users (
         id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL
+        name TEXT NOT NULL,
+        INDEX users_name (name)
     )`); err != nil {
         return err
     }
@@ -43,15 +44,17 @@ func example(kv *sokv.DB) error {
 
 ## 支持范围
 
-- `CREATE/DROP TABLE`、`INSERT/SELECT/UPDATE/DELETE`、`WHERE`、`ORDER BY`、`LIMIT`、`COUNT(*)`。
-- `INTEGER`、`REAL`、`TEXT`、`BOOLEAN`、`BLOB`；单列主键、`NOT NULL` 和常量默认值。
+- `CREATE/DROP TABLE`、`CREATE [UNIQUE] INDEX`、`DROP INDEX ... ON ...`、`INSERT/SELECT/UPDATE/DELETE`、`WHERE`、`ORDER BY`、`LIMIT`、`COUNT(*)`。
+- `INTEGER`、`REAL`、`TEXT`、`BOOLEAN`、`BLOB`，支持单列主键、二级索引、`UNIQUE`、`NOT NULL` 和常量默认值。
 - Begin 快照及事务内读到自己的写入；不同表可并发写，同表写事务串行。
 
-目前查询仍扫描整表，没有 JOIN 或二级索引；不保证 SQL Serializable，也不会自动重试业务逻辑。执行错误可能使整个显式事务回滚，具体边界见[事务与错误处理](../docs/sql-design.md#事务与并发)。当前 SQL 格式不兼容旧 JSON 表，见[兼容性说明](../docs/sql-design.md#存储与边界)。
+主键等值查询直接查表 Bucket。二级索引支持最左等值前缀和下一列的范围查找，例如 `EXPLAIN SELECT id FROM users WHERE name = ?` 返回 `index range` 和 `users_name`。DML 在同一事务维护索引，建索引时回填现有行。复杂谓词和混合数值比较的回退条件见[查询计划](../docs/sql-design.md#查询计划)。
+
+执行错误可能使整个显式事务回滚。旧数据库文件需使用对应旧版本导出，再导入新文件。[事务与错误处理](../docs/sql-design.md#事务与并发) · [格式兼容性](../docs/sql-design.md#存储与边界)
 
 ## Benchmark
 
-二进制格式与旧 JSON 实现的五轮中位数，Apple M1 Pro / macOS：
+旧版二进制格式与 JSON 实现的五轮中位数，Apple M1 Pro / macOS，测量早于 Bucket 和二级索引：
 
 | 操作 | JSON | 二进制 |
 | --- | ---: | ---: |
@@ -60,6 +63,8 @@ func example(kv *sokv.DB) error {
 | 扫描并更新一行 | 10.85 ms | 7.32 ms |
 
 扫描使用热缓存。持久插入没有稳定提速；8192 行批量插入样本的数据文件缩小 32.2%，保留的 WAL 增大 8.7%。[完整报告与原始数据](../docs/sql-storage-results.md) · [复现方法](../benchmarks/sql-storage/README.md)。
+
+当前版本的五轮对照：2,048 行热数据的等值查询，全扫描约 929 μs，二级索引约 4.9 μs；单行持久插入增加一个索引后分配量增加约 43%，耗时中位数约增加 1% 且范围重叠。[Bucket/索引报告及全部样本](../docs/bucket-index-results.md)。可运行 `go test ./sql -run '^$' -bench 'BenchmarkSQLSecondaryIndex' -benchmem` 复现。
 
 ## 更多文档
 

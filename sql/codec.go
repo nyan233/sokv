@@ -11,10 +11,10 @@ import (
 	"github.com/nyan233/sokv"
 )
 
-// SQL storage v2 is independent of the KV page/WAL format. The existing key
-// namespace is retained so opening a JSON table reports an explicit format error
-// instead of hiding it. There is deliberately no JSON writer or implicit migration.
-const sqlStorageVersion = 2
+// Catalog v3 describes bucket-backed tables and their indexes. Row values use
+// the same encoding as before, independently of the catalog and the KV format.
+const sqlStorageVersion = 3
+const rowStorageVersion = 2
 const rowHeaderSize = 6    // SKR, version, uint16 column count
 const schemaHeaderSize = 8 // SKS, version, uint16 column count, uint16 primary index
 
@@ -110,7 +110,7 @@ func encodeRow(s *schema, values []driver.Value) ([]byte, error) {
 	}
 	data := make([]byte, rowHeaderSize+(n+7)/8, size)
 	copy(data, "SKR")
-	data[3] = sqlStorageVersion
+	data[3] = rowStorageVersion
 	binary.LittleEndian.PutUint16(data[4:], uint16(n))
 	for i, c := range s.Columns {
 		if values[i] == nil {
@@ -122,14 +122,14 @@ func encodeRow(s *schema, values []driver.Value) ([]byte, error) {
 	return data, nil
 }
 
-func checkHeader(data []byte, magic string, size int) error {
+func checkHeader(data []byte, magic string, size int, version byte) error {
 	if len(data) > 0 && (data[0] == '{' || data[0] == '[') {
 		return fmt.Errorf("%w: JSON SQL v1; use a new database or export with the old version", ErrStorageFormat)
 	}
 	if len(data) < size || len(data) > sokv.MaxValueSize || string(data[:3]) != magic {
 		return fmt.Errorf("%w: SQL record header", sokv.ErrCorrupt)
 	}
-	if data[3] != sqlStorageVersion {
+	if data[3] != version {
 		return fmt.Errorf("%w: SQL version %d", ErrStorageFormat, data[3])
 	}
 	return nil
@@ -215,7 +215,7 @@ func (r *recordReader) finish() error {
 }
 
 func decodeRow(s *schema, data []byte) ([]driver.Value, error) {
-	if err := checkHeader(data, "SKR", rowHeaderSize); err != nil {
+	if err := checkHeader(data, "SKR", rowHeaderSize, rowStorageVersion); err != nil {
 		return nil, err
 	}
 	n := int(binary.LittleEndian.Uint16(data[4:]))
@@ -272,6 +272,23 @@ func validateSchema(s *schema) error {
 	if !pk.NotNull || pk.Kind != "INTEGER" && pk.Kind != "TEXT" {
 		return fmt.Errorf("%w: invalid SQL primary key", ErrConstraint)
 	}
+	if len(s.Indexes) > maxIndexes {
+		return fmt.Errorf("%w: at most %d indexes per table", ErrConstraint, maxIndexes)
+	}
+	names := make(map[string]bool, len(s.Indexes))
+	for _, index := range s.Indexes {
+		if !validIndexName(index.name) || names[index.name] || len(index.columns) == 0 || len(index.columns) > len(s.Columns) {
+			return fmt.Errorf("%w: invalid or duplicate SQL index %q", ErrConstraint, index.name)
+		}
+		names[index.name] = true
+		var used [256]bool
+		for _, ordinal := range index.columns {
+			if ordinal < 0 || ordinal >= len(s.Columns) || used[ordinal] {
+				return fmt.Errorf("%w: invalid or duplicate index column in %q", ErrConstraint, index.name)
+			}
+			used[ordinal] = true
+		}
+	}
 	return nil
 }
 
@@ -279,7 +296,10 @@ func encodeSchema(s *schema) ([]byte, error) {
 	if err := validateSchema(s); err != nil {
 		return nil, err
 	}
-	size := schemaHeaderSize
+	size := schemaHeaderSize + 2 // Trailing index count.
+	for _, index := range s.Indexes {
+		size += 4 + len(index.name) + 2*len(index.columns)
+	}
 	for i, c := range s.Columns {
 		if c.HasDefault {
 			v, err := normalize(c, c.Default)
@@ -318,11 +338,25 @@ func encodeSchema(s *schema) ([]byte, error) {
 			data = appendScalar(data, c, c.Default)
 		}
 	}
+	data = binary.LittleEndian.AppendUint16(data, uint16(len(s.Indexes)))
+	for _, index := range s.Indexes {
+		data = append(data, byte(len(index.name)))
+		data = append(data, index.name...)
+		var flags byte
+		if index.unique {
+			flags = 1
+		}
+		data = append(data, flags)
+		data = binary.LittleEndian.AppendUint16(data, uint16(len(index.columns)))
+		for _, ordinal := range index.columns {
+			data = binary.LittleEndian.AppendUint16(data, uint16(ordinal))
+		}
+	}
 	return data, nil
 }
 
 func decodeSchema(data []byte) (*schema, error) {
-	if err := checkHeader(data, "SKS", schemaHeaderSize); err != nil {
+	if err := checkHeader(data, "SKS", schemaHeaderSize, sqlStorageVersion); err != nil {
 		return nil, err
 	}
 	n, primary := int(binary.LittleEndian.Uint16(data[4:])), int(binary.LittleEndian.Uint16(data[6:]))
@@ -356,6 +390,38 @@ func decodeSchema(data []byte) (*schema, error) {
 			}
 		}
 		s.Columns[i] = c
+	}
+	count := r.take(2)
+	if r.err != nil {
+		return nil, r.err
+	}
+	indexes := int(binary.LittleEndian.Uint16(count))
+	if indexes > maxIndexes {
+		return nil, fmt.Errorf("%w: too many SQL indexes", sokv.ErrCorrupt)
+	}
+	for range indexes {
+		length := r.take(1)
+		if r.err != nil {
+			return nil, r.err
+		}
+		name := r.take(int(length[0]))
+		info := r.take(3)
+		if r.err != nil {
+			return nil, r.err
+		}
+		width := int(binary.LittleEndian.Uint16(info[1:]))
+		if info[0] > 1 || width == 0 || width > n {
+			return nil, fmt.Errorf("%w: invalid SQL index descriptor", sokv.ErrCorrupt)
+		}
+		ordinals := r.take(2 * width)
+		if r.err != nil {
+			return nil, r.err
+		}
+		index := indexSchema{name: string(name), unique: info[0] == 1, columns: make([]int, width)}
+		for i := range index.columns {
+			index.columns[i] = int(binary.LittleEndian.Uint16(ordinals[2*i:]))
+		}
+		s.Indexes = append(s.Indexes, index)
 	}
 	if err := r.finish(); err != nil {
 		return nil, err

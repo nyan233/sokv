@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -71,6 +72,11 @@ type DB struct {
 	readers       map[uint64]uint64
 	retired       []retiredPage
 	retiredStates []retiredState
+	treesMu       sync.Mutex
+	trees         map[uint64]*blinkTree // one latch and root per non-default tree
+	bucketsMu     sync.Mutex
+	bucketWriters map[uint64]*bucketWriters
+	bucketSweep   atomic.Bool
 	stateMu       sync.Mutex
 	states        map[uint64]txState
 	nextTx, clock uint64
@@ -133,7 +139,7 @@ func openDatabase(config Config, instance *Instance) (db *DB, err error) {
 	}
 	db = &DB{config: config, wal: w, walFiles: files, locks: newLockManager(), states: make(map[uint64]txState), stop: make(chan struct{}), stopped: make(chan struct{})}
 	db.pool = newBufferPool(data, w, config.BufferPoolPages, instance.cache)
-	db.tree = &blinkTree{pool: db.pool, compare: bytes.Compare}
+	db.tree = &blinkTree{treeStorage: &treeStorage{pool: db.pool}, compare: bytes.Compare}
 	if err = db.recover(); err == nil {
 		err = files.reclaimInactive()
 	}
@@ -229,10 +235,8 @@ func (db *DB) BeginWithOptions(ctx context.Context, options TransactionOptions) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !readOnly && options.Concurrency == Pessimistic {
-		db.checkpointMu.RLock()
-		defer db.checkpointMu.RUnlock()
-	}
+	db.checkpointMu.RLock()
+	defer db.checkpointMu.RUnlock()
 	db.stateMu.Lock()
 	if db.closing {
 		db.stateMu.Unlock()
@@ -531,16 +535,18 @@ func (db *DB) recover() error {
 		if e != nil {
 			return e
 		}
-		if meta.kind != pageMeta || len(meta.payload) != 8 {
-			return ErrCorrupt
+		root, err := treeRoot(meta, db.tree.next.Load())
+		if err != nil {
+			return err
 		}
-		db.tree.root.Store(binary.LittleEndian.Uint64(meta.payload))
+		db.tree.root.Store(root)
 	}
 	db.tree.free = slices.Sorted(maps.Keys(free))
 	// Finish interrupted structural actions before admitting new transactions.
 	if e = db.tree.repairSplits(); e != nil {
 		return e
 	}
+	repaired := map[uint64]bool{0: true}
 	// Undo losers in descending LSN order. Each CLR has an undoNextLSN, so a crash
 	// during restart never causes a compensated action to be undone twice.
 	undo := make(map[uint64]uint64)
@@ -576,7 +582,17 @@ func (db *DB) recover() error {
 		if r.Kind == logCLR {
 			next = r.UndoNext
 		} else if r.Kind == logUpdate {
-			clr, _, e := db.tree.change(r.Key, r.Before, logRecord{Kind: logCLR, Tx: id, Prev: s.Last, UndoNext: r.Prev})
+			tree, err := db.treeFor(r.Tree)
+			if err != nil {
+				return err
+			}
+			if !repaired[r.Tree] {
+				if err := tree.repairSplits(); err != nil {
+					return err
+				}
+				repaired[r.Tree] = true
+			}
+			clr, _, e := tree.change(r.Key, r.Before, logRecord{Kind: logCLR, Tx: id, Prev: s.Last, UndoNext: r.Prev})
 			if e != nil {
 				return e
 			}
@@ -585,6 +601,16 @@ func (db *DB) recover() error {
 		}
 		undo[id] = next
 	}
+	// Restart has no readers/writers: sweep orphan allocations left by a crash.
+	marked, creators, e := db.reachablePages(repaired)
+	if e != nil {
+		return e
+	}
+	for id := range db.trees {
+		if !marked[id] {
+			delete(db.trees, id)
+		}
+	}
 	db.wal.mu.Lock()
 	last := db.wal.last
 	db.wal.mu.Unlock()
@@ -592,11 +618,6 @@ func (db *DB) recover() error {
 		return e
 	}
 	if e = db.pool.flush(); e != nil {
-		return e
-	}
-	// Restart has no readers/writers: sweep orphan allocations left by a crash.
-	marked, creators, e := db.reachablePages()
-	if e != nil {
 		return e
 	}
 	oldFree := slices.Clone(db.tree.free)

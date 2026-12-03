@@ -53,10 +53,17 @@ func buildSchema(st *program, args []driver.Value) (*schema, error) {
 		s.Columns[i].HasDefault = true
 		s.Columns[i].Default = v
 	}
+	for _, definition := range st.indexes {
+		index, err := bindIndex(s, definition)
+		if err != nil {
+			return nil, err
+		}
+		s.Indexes = append(s.Indexes, index)
+	}
 	return s, nil
 }
 
-func insertRows(ctx context.Context, tx *sokv.Transaction, st *program, s *schema, args []driver.Value) (int64, error) {
+func insertRows(ctx context.Context, table *sokv.Bucket, st *program, s *schema, args []driver.Value) (int64, error) {
 	var targets []int
 	if len(st.columns) == 0 {
 		for i := range s.Columns {
@@ -82,6 +89,10 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, st *program, s *schem
 			defaults[i] = c.Default
 		}
 	}
+	indexes, err := openIndexes(table, s)
+	if err != nil {
+		return 0, err
+	}
 	for _, exprs := range st.values {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -104,18 +115,21 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, st *program, s *schem
 		if err != nil {
 			return 0, err
 		}
-		key, err := rowKey(st.table, row[s.Primary])
+		key, err := rowKey(row[s.Primary])
 		if err != nil {
 			return 0, err
 		}
-		_, exists, err := tx.Get(key)
+		_, exists, err := table.Get(key)
 		if err != nil {
 			return 0, err
 		}
 		if exists {
 			return 0, fmt.Errorf("%w: duplicate primary key", ErrConstraint)
 		}
-		if _, err = tx.Put(key, data); err != nil {
+		if err = changeIndexes(indexes, storedRow{}, storedRow{key, row}); err != nil {
+			return 0, err
+		}
+		if _, err = table.Put(key, data); err != nil {
 			return 0, err
 		}
 	}
@@ -135,6 +149,7 @@ type vm struct {
 	p                     *program
 	args                  []driver.Value
 	schema                *schema
+	table                 *sokv.Bucket
 	rows                  []storedRow
 	projections           []projection
 	targets, orderColumns []int
@@ -145,7 +160,7 @@ type vm struct {
 
 func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []driver.Value, wantRows bool) (int64, *queryResult, error) {
 	if p.query != wantRows {
-		return 0, nil, unsupported("use Query for SELECT and Exec for DDL/DML")
+		return 0, nil, unsupported("use Query for SELECT/EXPLAIN and Exec for DDL/DML")
 	}
 	v := &vm{ctx: ctx, tx: tx, p: p, args: args, schema: &schema{}, limit: -1, result: &queryResult{}}
 	for _, op := range p.code {
@@ -157,14 +172,11 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 		case opCreateTable:
 			err = v.create()
 		case opOpenRead, opOpenWrite:
-			v.schema, err = loadTable(tx, p.table, op == opOpenWrite)
-			if op == opOpenWrite && p.conditional && errors.Is(err, ErrTableNotFound) {
-				return 0, v.result, nil
-			}
+			v.schema, v.table, err = loadTable(tx, p.table, op == opOpenWrite)
 		case opBind:
 			err = v.bind()
 		case opScan:
-			v.rows, err = scanTable(ctx, tx, p.table, v.schema)
+			v.rows, err = v.accessPath().read(ctx, v.table, v.schema)
 		case opSingleton:
 			v.rows = []storedRow{{}}
 		case opFilter:
@@ -183,22 +195,19 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 		case opProject:
 			err = v.project()
 		case opInsert:
-			v.affected, err = insertRows(ctx, tx, p, v.schema, args)
+			v.affected, err = insertRows(ctx, v.table, p, v.schema, args)
 		case opUpdate:
 			err = v.update()
 		case opDelete:
-			for _, row := range v.rows {
-				if err = ctx.Err(); err != nil {
-					break
-				}
-				if _, _, err = tx.Delete(row.key); err != nil {
-					break
-				}
-				v.affected++
-			}
+			err = v.delete()
 		case opDropTable:
-			_, _, err = tx.Delete(catalogKey(p.table))
-			v.affected = 0
+			err = v.dropTable()
+		case opCreateIndex:
+			err = v.createIndex()
+		case opDropIndex:
+			err = v.dropIndex()
+		case opExplain:
+			v.explain()
 		default:
 			err = unsupported(fmt.Sprintf("invalid relational opcode %d", op))
 		}
@@ -231,8 +240,96 @@ func (v *vm) create() error {
 	if err != nil {
 		return err
 	}
-	if len(data) > sokv.MaxValueSize {
-		return fmt.Errorf("%w: catalog entry too large", ErrConstraint)
+	table, err := v.tx.CreateBucket(tableBucketName(v.p.table))
+	if err != nil {
+		return err
+	}
+	for _, index := range s.Indexes {
+		if _, err := table.CreateBucket(indexBucketName(index.name)); err != nil {
+			return err
+		}
+	}
+	_, err = v.tx.Put(catalogKey(v.p.table), data)
+	return err
+}
+
+func (v *vm) dropTable() error {
+	_, _, err := loadTable(v.tx, v.p.table, true)
+	if v.p.conditional && errors.Is(err, ErrTableNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := v.tx.DeleteBucket(tableBucketName(v.p.table)); err != nil {
+		return err
+	}
+	_, _, err = v.tx.Delete(catalogKey(v.p.table))
+	return err
+}
+
+func (v *vm) createIndex() error {
+	definition := v.p.indexes[0]
+	if v.schema.findIndex(definition.name) >= 0 {
+		if v.p.conditional {
+			return nil
+		}
+		return fmt.Errorf("%w: %s", ErrIndexExists, definition.name)
+	}
+	index, err := bindIndex(v.schema, definition)
+	if err != nil {
+		return err
+	}
+	v.schema.Indexes = append(v.schema.Indexes, index)
+	data, err := encodeSchema(v.schema)
+	if err != nil {
+		return err
+	}
+	bucket, err := v.table.CreateBucket(indexBucketName(index.name))
+	if err != nil {
+		return err
+	}
+	target := secondaryIndex{index, bucket}
+	pairs, err := v.table.Scan(nil, nil)
+	if err != nil {
+		return err
+	}
+	for _, pair := range pairs {
+		if err := v.ctx.Err(); err != nil {
+			return err
+		}
+		row, err := decodeStoredRow(v.schema, pair.Key, pair.Value)
+		if err != nil {
+			return err
+		}
+		key, distinct, err := index.key(row.key, row.values)
+		if err != nil {
+			return err
+		}
+		if err := target.add(key, row.key, distinct); err != nil {
+			return err
+		}
+	}
+	_, err = v.tx.Put(catalogKey(v.p.table), data)
+	return err
+}
+
+func (v *vm) dropIndex() error {
+	name := v.p.indexes[0].name
+	ordinal := v.schema.findIndex(name)
+	if ordinal < 0 {
+		if v.p.conditional {
+			return nil
+		}
+		return fmt.Errorf("%w: %s", ErrIndexNotFound, name)
+	}
+	v.schema.Indexes = slices.Delete(v.schema.Indexes, ordinal, ordinal+1)
+	data, err := encodeSchema(v.schema)
+	if err != nil {
+		return err
+	}
+	if err := v.table.DeleteBucket(indexBucketName(name)); err != nil {
+		return err
 	}
 	_, err = v.tx.Put(catalogKey(v.p.table), data)
 	return err
@@ -386,6 +483,10 @@ func (v *vm) project() error {
 }
 
 func (v *vm) update() error {
+	indexes, err := openIndexes(v.table, v.schema)
+	if err != nil {
+		return err
+	}
 	for _, row := range v.rows {
 		if err := v.ctx.Err(); err != nil {
 			return err
@@ -402,23 +503,46 @@ func (v *vm) update() error {
 		if err != nil {
 			return err
 		}
-		key, err := rowKey(v.p.table, updated[v.schema.Primary])
+		key, err := rowKey(updated[v.schema.Primary])
 		if err != nil {
 			return err
 		}
 		if !bytes.Equal(key, row.key) {
-			_, exists, err := v.tx.Get(key)
+			_, exists, err := v.table.Get(key)
 			if err != nil {
 				return err
 			}
 			if exists {
 				return fmt.Errorf("%w: duplicate primary key", ErrConstraint)
 			}
-			if _, _, err = v.tx.Delete(row.key); err != nil {
+			if _, _, err = v.table.Delete(row.key); err != nil {
 				return err
 			}
 		}
-		if _, err = v.tx.Put(key, data); err != nil {
+		if err = changeIndexes(indexes, row, storedRow{key, updated}); err != nil {
+			return err
+		}
+		if _, err = v.table.Put(key, data); err != nil {
+			return err
+		}
+		v.affected++
+	}
+	return nil
+}
+
+func (v *vm) delete() error {
+	indexes, err := openIndexes(v.table, v.schema)
+	if err != nil {
+		return err
+	}
+	for _, row := range v.rows {
+		if err := v.ctx.Err(); err != nil {
+			return err
+		}
+		if err := changeIndexes(indexes, row, storedRow{}); err != nil {
+			return err
+		}
+		if _, _, err := v.table.Delete(row.key); err != nil {
 			return err
 		}
 		v.affected++

@@ -12,11 +12,13 @@ type program struct {
 	conditional   bool
 	definitions   []definition
 	primary       string
+	indexes       []indexDefinition
 	columns       []string
 	values        [][]*expression
 	set           []assignment
 	selects       []projection
 	where         *expression
+	terms         []filterTerm
 	order         []ordering
 	limit, offset *expression
 	params        int
@@ -42,11 +44,19 @@ const (
 	opUpdate
 	opDelete
 	opDropTable
+	opCreateIndex
+	opDropIndex
+	opExplain
 )
 
 type definition struct {
 	column column
 	def    *expression
+}
+type indexDefinition struct {
+	name    string
+	columns []string
+	unique  bool
 }
 type assignment struct {
 	name string

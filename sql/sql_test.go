@@ -400,7 +400,7 @@ func TestRejectedStatementsAndConstraints(t *testing.T) {
 		`CREATE TABLE pk (id INTEGER PRIMARY KEY, n INTEGER DEFAULT id)`,
 		`CREATE TABLE t (id INTEGER PRIMARY KEY)`, `INSERT INTO t VALUES (1, 'wrong')`, `INSERT INTO t (id) VALUES (1)`,
 		`INSERT INTO t (id, id) VALUES (1, 2)`, `INSERT INTO t VALUES (1)`, `UPDATE t SET n=1, n=2`, `UPDATE t SET missing=1`,
-		`ALTER TABLE t ADD n TEXT`, `CREATE INDEX x ON t (n)`, `BEGIN`,
+		`ALTER TABLE t ADD n TEXT`, `CREATE INDEX x ON t (n DESC)`, `BEGIN`,
 	} {
 		t.Run(q, func(t *testing.T) {
 			if _, err := db.Exec(q); err == nil {
@@ -613,12 +613,11 @@ func TestCompilerRejectsUnsupportedASTBeforeMutation(t *testing.T) {
 		`INSERT INTO t VALUES (1, 99) ON DUPLICATE KEY UPDATE n = 99`, `INSERT INTO t SELECT 3, 30`,
 		`DROP TABLE t, missing`, `CREATE TABLE copy LIKE t`, `CREATE TABLE copy AS SELECT * FROM t`,
 		`CREATE TEMPORARY TABLE tmp (id INTEGER PRIMARY KEY)`,
-		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER UNIQUE)`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER CHECK(n > 0))`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER REFERENCES t(id))`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY AUTO_INCREMENT)`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER GENERATED ALWAYS AS (id + 1))`,
-		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER, UNIQUE(n))`,
+		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n TEXT, INDEX(n(3)))`,
 		`CREATE TABLE extra (id INTEGER, n INTEGER, PRIMARY KEY(id, n))`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY) ENGINE=InnoDB`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n TEXT COLLATE utf8mb4_general_ci)`,
@@ -724,10 +723,13 @@ func TestSQLCrashRecovery(t *testing.T) {
 		db := sql.OpenDB(sokvsql.NewConnector(kv))
 		exec(t, db, `CREATE TABLE stable (id INTEGER PRIMARY KEY, n INTEGER)`)
 		exec(t, db, `INSERT INTO stable VALUES (1, 9223372036854775807)`)
+		exec(t, db, `CREATE UNIQUE INDEX stable_n ON stable (n)`)
 		tx := begin(t, db, nil)
+		exec(t, tx, `DROP INDEX stable_n ON stable`)
+		exec(t, tx, `CREATE INDEX losing_index ON stable (n)`)
 		exec(t, tx, `DROP TABLE stable`)
-		exec(t, tx, `CREATE TABLE ghost (id INTEGER PRIMARY KEY)`)
-		exec(t, tx, `INSERT INTO ghost VALUES (2)`)
+		exec(t, tx, `CREATE TABLE ghost (id INTEGER PRIMARY KEY, n TEXT UNIQUE)`)
+		exec(t, tx, `INSERT INTO ghost VALUES (2, 'ghost')`)
 		must(t, kv.Checkpoint()) // Force the loser transaction's WAL without committing it.
 		os.Exit(0)               // Intentionally skip SQL/KV Close and all rollback defers.
 	}
@@ -746,7 +748,8 @@ func TestSQLCrashRecovery(t *testing.T) {
 		must(t, err)
 		db := sql.OpenDB(sokvsql.NewConnector(kv))
 		var n int64
-		err = db.QueryRow(`SELECT n FROM stable WHERE id = 1`).Scan(&n)
+		checkAccess(t, db, "index lookup", "stable_n", `EXPLAIN SELECT n FROM stable WHERE n = ?`, int64(math.MaxInt64))
+		err = db.QueryRow(`SELECT n FROM stable WHERE n = ?`, int64(math.MaxInt64)).Scan(&n)
 		ghostErr := db.QueryRow(`SELECT COUNT(*) FROM ghost`).Scan(new(int64))
 		must(t, db.Close())
 		must(t, kv.Close())
@@ -767,10 +770,15 @@ func TestBinaryTableStorageReopenAndFormatRejection(t *testing.T) {
 	defer raw.Close()
 	catalog, found, err := raw.Get([]byte("\x00sokv.sql/v1/m/binary_rows"))
 	must(t, err)
-	if !found || !bytes.HasPrefix(catalog, []byte("SKS\x02")) {
+	if !found || !bytes.HasPrefix(catalog, []byte("SKS\x03")) {
 		t.Fatalf("catalog is not binary: %x", catalog)
 	}
-	pairs, err := raw.Scan([]byte("\x00sokv.sql/v1/r/binary_rows\x00"), []byte("\x00sokv.sql/v1/r/binary_rows\x01"))
+	table, err := raw.Bucket([]byte("\x00sokv.sql/v1/t/binary_rows"))
+	must(t, err)
+	if table == nil {
+		t.Fatal("table bucket is missing")
+	}
+	pairs, err := table.Scan(nil, nil)
 	must(t, err)
 	if len(pairs) != 1 || !bytes.HasPrefix(pairs[0].Value, []byte("SKR\x02")) {
 		t.Fatal("row is not binary")

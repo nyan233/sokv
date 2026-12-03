@@ -19,6 +19,8 @@ var (
 	ErrConstraint     = errors.New("sokv/sql: constraint violation")
 	ErrTableNotFound  = errors.New("sokv/sql: table not found")
 	ErrTableExists    = errors.New("sokv/sql: table already exists")
+	ErrIndexNotFound  = errors.New("sokv/sql: index not found")
+	ErrIndexExists    = errors.New("sokv/sql: index already exists")
 	ErrColumnNotFound = errors.New("sokv/sql: column not found")
 	ErrUnsupported    = errors.New("sokv/sql: unsupported operation")
 	ErrStorageFormat  = errors.New("sokv/sql: unsupported table storage format")
@@ -39,10 +41,13 @@ type schema struct {
 	Version int
 	Columns []column
 	Primary int
+	Indexes []indexSchema
 }
 
 func catalogKey(table string) []byte { return []byte(namespace + "m/" + table) }
-func rowPrefix(table string) []byte  { return []byte(namespace + "r/" + table + "\x00") }
+func tableBucketName(table string) []byte {
+	return []byte(namespace + "t/" + table)
+}
 
 func (s *schema) index(name string) (int, error) {
 	for i, c := range s.Columns {
@@ -88,27 +93,29 @@ func normalize(c column, value driver.Value) (driver.Value, error) {
 	return value, nil
 }
 
-func rowKey(table string, value driver.Value) ([]byte, error) {
-	key := rowPrefix(table)
+func rowKey(value driver.Value) ([]byte, error) {
+	var key []byte
 	switch v := value.(type) {
 	case int64:
-		key = append(key, 1)
-		key = binary.BigEndian.AppendUint64(key, uint64(v)^(uint64(1)<<63))
+		key = appendOrderedInt([]byte{1}, v)
 	case string:
-		key = append(key, 2)
-		key = append(key, v...)
+		if len(v) >= sokv.MaxKeySize {
+			return nil, fmt.Errorf("%w: primary key exceeds %d encoded bytes", ErrConstraint, sokv.MaxKeySize)
+		}
+		key = append([]byte{2}, v...)
 	default:
 		return nil, fmt.Errorf("%w: primary key must be INTEGER or TEXT", ErrConstraint)
-	}
-	if len(key) > sokv.MaxKeySize {
-		return nil, fmt.Errorf("%w: primary key exceeds %d encoded bytes", ErrConstraint, sokv.MaxKeySize)
 	}
 	return key, nil
 }
 
+func appendOrderedInt(key []byte, value int64) []byte {
+	return binary.BigEndian.AppendUint64(key, uint64(value)^(uint64(1)<<63))
+}
+
 // Every writer locks AND versions the catalog entry. The version change rejects
 // stale snapshots before a range mutation (including DROP) can miss newer rows.
-func loadTable(tx *sokv.Transaction, table string, write bool) (*schema, error) {
+func loadTable(tx *sokv.Transaction, table string, write bool) (*schema, *sokv.Bucket, error) {
 	key := catalogKey(table)
 	var data []byte
 	var found bool
@@ -119,21 +126,28 @@ func loadTable(tx *sokv.Transaction, table string, write bool) (*schema, error) 
 		data, found, err = tx.Get(key)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !found {
-		return nil, fmt.Errorf("%w: %s", ErrTableNotFound, table)
+		return nil, nil, fmt.Errorf("%w: %s", ErrTableNotFound, table)
 	}
 	s, err := decodeSchema(data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if write {
 		if _, err = tx.Put(key, data); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return s, nil
+	bucket, err := tx.Bucket(tableBucketName(table))
+	if err != nil {
+		return nil, nil, err
+	}
+	if bucket == nil {
+		return nil, nil, fmt.Errorf("%w: SQL table %q is missing its bucket", sokv.ErrCorrupt, table)
+	}
+	return s, bucket, nil
 }
 
 type storedRow struct {
@@ -141,11 +155,20 @@ type storedRow struct {
 	values []driver.Value
 }
 
-func scanTable(ctx context.Context, tx *sokv.Transaction, table string, s *schema) ([]storedRow, error) {
-	start := rowPrefix(table)
-	end := bytes.Clone(start)
-	end[len(end)-1]++
-	pairs, err := tx.Scan(start, end)
+func decodeStoredRow(s *schema, key, data []byte) (storedRow, error) {
+	values, err := decodeRow(s, data)
+	if err != nil {
+		return storedRow{}, err
+	}
+	expected, err := rowKey(values[s.Primary])
+	if err != nil || !bytes.Equal(expected, key) {
+		return storedRow{}, fmt.Errorf("%w: SQL row key mismatch", sokv.ErrCorrupt)
+	}
+	return storedRow{key, values}, nil
+}
+
+func scanTable(ctx context.Context, bucket *sokv.Bucket, s *schema, start, end []byte) ([]storedRow, error) {
+	pairs, err := bucket.Scan(start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -154,15 +177,11 @@ func scanTable(ctx context.Context, tx *sokv.Transaction, table string, s *schem
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		values, err := decodeRow(s, pair.Value)
+		row, err := decodeStoredRow(s, pair.Key, pair.Value)
 		if err != nil {
 			return nil, err
 		}
-		key, err := rowKey(table, values[s.Primary])
-		if err != nil || !bytes.Equal(key, pair.Key) {
-			return nil, fmt.Errorf("%w: SQL row key mismatch", sokv.ErrCorrupt)
-		}
-		rows = append(rows, storedRow{pair.Key, values})
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
