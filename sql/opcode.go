@@ -8,7 +8,9 @@ import "database/sql/driver"
 type program struct {
 	code          []opcode
 	query         bool
+	grouped       bool
 	table         string
+	from          *tableSource
 	conditional   bool
 	definitions   []definition
 	primary       string
@@ -19,6 +21,7 @@ type program struct {
 	selects       []projection
 	where         *expression
 	terms         []filterTerm
+	group         []*expression
 	order         []ordering
 	limit, offset *expression
 	params        int
@@ -32,14 +35,16 @@ const (
 	opCreateTable opcode = iota
 	opOpenRead
 	opOpenWrite
+	opOpenJoin
 	opBind
 	opScan
+	opJoin
 	opSingleton
 	opFilter
 	opSort
 	opSlice
 	opProject
-	opCount
+	opGroup
 	opInsert
 	opUpdate
 	opDelete
@@ -63,13 +68,34 @@ type assignment struct {
 	expr *expression
 }
 type ordering struct {
-	name string
-	desc bool
+	column    columnRef
+	aggregate *projection
+	desc      bool
 }
+type columnRef struct {
+	table string
+	name  string
+}
+type tableSource struct {
+	table, alias string
+	left, right  *tableSource
+	on           *expression
+	join         joinKind
+}
+
+type joinKind uint8
+
+const (
+	innerJoin joinKind = iota
+	leftJoin
+	rightJoin
+)
+
 type projection struct {
-	expr  *expression
-	alias string
-	kind  projectionKind
+	expr      *expression
+	alias     string
+	qualifier string
+	kind      projectionKind
 }
 type projectionKind uint8
 
@@ -77,6 +103,10 @@ const (
 	projectExpression projectionKind = iota
 	projectAll
 	projectCount
+	projectSum
+	projectAvg
+	projectMin
+	projectMax
 )
 
 // Scalar instructions use a stack: constants/parameters/columns push one value,
@@ -89,7 +119,8 @@ type scalarInstruction struct {
 	op    scalarOpcode
 	value driver.Value
 	name  string
-	param int
+	table string
+	slot  int
 }
 type scalarOpcode uint8
 
@@ -97,6 +128,7 @@ const (
 	pushLiteral scalarOpcode = iota
 	pushParameter
 	pushColumn
+	pushOrdinal
 	scalarIsNull
 	scalarIsNotNull
 	scalarNot

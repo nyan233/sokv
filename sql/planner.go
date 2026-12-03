@@ -384,7 +384,12 @@ func (p accessPath) read(ctx context.Context, table *sokv.Bucket, s *schema) ([]
 func (v *vm) explain() {
 	access := "constant"
 	var name driver.Value
-	if v.table != nil {
+	if v.from != nil {
+		access = "nested loop join"
+		if _, _, ok := v.from.equality(v.from.on); ok {
+			access = "hash join"
+		}
+	} else if v.table != nil {
 		path := v.accessPath()
 		switch {
 		case path.empty:

@@ -58,7 +58,9 @@ func (e evaluation) eval(x *expression) (driver.Value, error) {
 		case pushLiteral:
 			stack = append(stack, in.value)
 		case pushParameter:
-			stack = append(stack, e.args[in.param])
+			stack = append(stack, e.args[in.slot])
+		case pushOrdinal:
+			stack = append(stack, e.row[in.slot])
 		case pushColumn:
 			i, err := e.schema.index(in.name)
 			if err != nil {
@@ -181,6 +183,29 @@ func numeric(v driver.Value) (float64, bool) {
 		return n, true
 	}
 	return 0, false
+}
+
+// Components are self-delimiting and type-tagged for grouping and joins.
+// Integral REAL values share a key with the equal INTEGER value.
+func appendEqualityKey(key []byte, value driver.Value) []byte {
+	if n, ok := value.(float64); ok && n >= -0x1p63 && n < 0x1p63 && n == math.Trunc(n) {
+		value = int64(n)
+	}
+	switch value.(type) {
+	case nil:
+		return append(key, 0)
+	case int64:
+		key = append(key, 1)
+	case float64:
+		key = append(key, 2)
+	case string:
+		key = append(key, 3)
+	case []byte:
+		key = append(key, 4)
+	case bool:
+		key = append(key, 5)
+	}
+	return appendIndexValue(key, value)
 }
 
 // Mixed numeric comparisons use exact rationals so integers above 2^53 are not

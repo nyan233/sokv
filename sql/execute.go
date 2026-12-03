@@ -150,8 +150,12 @@ type vm struct {
 	args                  []driver.Value
 	schema                *schema
 	table                 *sokv.Bucket
+	from                  *boundSource
 	rows                  []storedRow
+	where                 *expression
 	projections           []projection
+	groupKeys             []*expression
+	groupProjections      []projection
 	targets, orderColumns []int
 	limit, offset         int64
 	affected              int64
@@ -162,7 +166,7 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 	if p.query != wantRows {
 		return 0, nil, unsupported("use Query for SELECT/EXPLAIN and Exec for DDL/DML")
 	}
-	v := &vm{ctx: ctx, tx: tx, p: p, args: args, schema: &schema{}, limit: -1, result: &queryResult{}}
+	v := &vm{ctx: ctx, tx: tx, p: p, args: args, schema: &schema{}, where: p.where, limit: -1, result: &queryResult{}}
 	for _, op := range p.code {
 		if err := ctx.Err(); err != nil {
 			return 0, nil, err
@@ -173,10 +177,14 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 			err = v.create()
 		case opOpenRead, opOpenWrite:
 			v.schema, v.table, err = loadTable(tx, p.table, op == opOpenWrite)
+		case opOpenJoin:
+			v.from, err = openSource(tx, p.from)
 		case opBind:
 			err = v.bind()
 		case opScan:
 			v.rows, err = v.accessPath().read(ctx, v.table, v.schema)
+		case opJoin:
+			v.rows, err = v.from.read(ctx, v.args)
 		case opSingleton:
 			v.rows = []storedRow{{}}
 		case opFilter:
@@ -190,8 +198,8 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 				end = start + min(v.limit, end-start)
 			}
 			v.rows = v.rows[start:end]
-		case opCount:
-			v.rows = []storedRow{{values: []driver.Value{int64(len(v.rows))}}}
+		case opGroup:
+			err = v.group()
 		case opProject:
 			err = v.project()
 		case opInsert:
@@ -336,6 +344,12 @@ func (v *vm) dropIndex() error {
 }
 
 func (v *vm) bind() error {
+	if v.p.query {
+		if err := v.bindSelect(); err != nil {
+			return err
+		}
+		return v.bindLimit()
+	}
 	p, s := v.p, v.schema
 	if err := validateExpr(p.where, s); err != nil {
 		return err
@@ -355,40 +369,11 @@ func (v *vm) bind() error {
 			return err
 		}
 	}
-	for _, proj := range p.selects {
-		if proj.kind == projectAll {
-			for _, c := range s.Columns {
-				v.projections = append(v.projections, projection{expr: &expression{code: []scalarInstruction{{op: pushColumn, name: c.Name}}, stack: 1}})
-			}
-		} else {
-			if err := validateExpr(proj.expr, s); err != nil {
-				return err
-			}
-			v.projections = append(v.projections, proj)
-		}
-	}
-	for _, proj := range v.projections {
-		name := proj.alias
-		if name == "" {
-			switch {
-			case proj.kind == projectCount:
-				name = "count(*)"
-			case len(proj.expr.code) == 1 && proj.expr.code[0].op == pushColumn:
-				name = proj.expr.code[0].name
-			default:
-				name = "expression"
-			}
-		}
-		v.result.columns = append(v.result.columns, name)
-	}
-	for _, o := range p.order {
-		i, err := s.index(o.name)
-		if err != nil {
-			return err
-		}
-		v.orderColumns = append(v.orderColumns, i)
-	}
-	for i, x := range []*expression{p.limit, p.offset} {
+	return nil
+}
+
+func (v *vm) bindLimit() error {
+	for i, x := range []*expression{v.p.limit, v.p.offset} {
 		if x == nil {
 			continue
 		}
@@ -413,7 +398,7 @@ func (v *vm) bind() error {
 }
 
 func (v *vm) filter() error {
-	if v.p.where == nil {
+	if v.where == nil {
 		return nil
 	}
 	filtered := v.rows[:0]
@@ -421,7 +406,7 @@ func (v *vm) filter() error {
 		if err := v.ctx.Err(); err != nil {
 			return err
 		}
-		match, err := (evaluation{v.schema, row.values, v.args}).matches(v.p.where)
+		match, err := (evaluation{v.schema, row.values, v.args}).matches(v.where)
 		if err != nil {
 			return err
 		}
@@ -465,12 +450,12 @@ func (v *vm) project() error {
 		if err := v.ctx.Err(); err != nil {
 			return err
 		}
+		if v.p.grouped {
+			v.result.rows = append(v.result.rows, row.values[:len(v.projections)])
+			continue
+		}
 		values := make([]driver.Value, len(v.projections))
 		for i, p := range v.projections {
-			if p.kind == projectCount {
-				values[i] = row.values[0]
-				continue
-			}
 			value, err := (evaluation{v.schema, row.values, v.args}).eval(p.expr)
 			if err != nil {
 				return err

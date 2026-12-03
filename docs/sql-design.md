@@ -20,12 +20,12 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 - `parser.go`：使用上游 parser，检查 AST 中的语句、选项、约束和表达式，只编译支持的语义。未知语法报 `ErrSyntax`，已解析但不支持的功能报 `ErrUnsupported`；parser warning 也不静默忽略。没有自写 lexer、Pratt parser 或语法降级路径。
 - `opcode.go`：定义不可变的关系指令和标量栈指令。程序内没有 PingCAP AST 节点；参数按 SQL 文本偏移排序编号，不依赖 AST 的遍历顺序。
-- `execute.go`：按指令打开/锁定表、绑定列、扫描、过滤、排序、截取、投影及增删改。每次执行创建独立 VM，预编译复用不会共享行、结果或旧 schema。
+- `execute.go`：按指令打开/锁定表、绑定列、扫描、连接、过滤、分组、排序、截取、投影及增删改。每次执行创建独立 VM，预编译复用不会共享行、结果或旧 schema。
 - `expression.go`：执行 PushLiteral/PushParameter/PushColumn 和算术、比较、NULL、布尔栈指令，不再递归遍历表达式树。
 
 上游轻量字面量 driver 对超出容量的十进制数可能 panic；只有第三方解析调用被隔离为 SQL 输入错误，编译器和 VM 不捕获自身 panic。超出 int64 的整数字面量也会被拒绝，不会悄悄转换成丢失精度的 REAL。大 REAL 建议使用科学计数法（如 `1e200`）或参数，超出 parser 字面量容量时返回错误。
 
-例如 `SELECT n + ? FROM t WHERE id > ? ORDER BY n LIMIT ?, ?` 编译为 `OpenRead → Bind → Scan → Filter → Sort → Slice → Project`；投影表达式为 `PushColumn(n) → PushParameter(0) → Add`。`COUNT(*)` 在 Slice 前执行 Count，以保证 LIMIT 限制聚合结果行，而非输入行。Insert/Update/Delete 指令仍进入既有事务和表写保护协议。
+例如 `SELECT n + ? FROM t WHERE id > ? ORDER BY n LIMIT ?, ?` 编译为 `OpenRead → Bind → Scan → Filter → Sort → Slice → Project`；投影表达式为 `PushColumn(n) → PushParameter(0) → Add`。聚合查询在 Sort 和 Slice 前执行 Group，LIMIT 作用于聚合结果行。Insert/Update/Delete 指令仍进入既有事务和表写保护协议。
 
 ## 与手写 parser 版本的差异
 
@@ -41,8 +41,9 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 | 表约束 | 一个单列 `PRIMARY KEY`，列级或表级声明；`NOT NULL`、`UNIQUE` 和常量 `DEFAULT`；表级 `[UNIQUE] {INDEX\|KEY} [name] (columns)` 及 `UNIQUE (columns)` |
 | 插入 | `INSERT INTO t [(columns)] VALUES (...), (...)` |
 | 查询 | `SELECT *` 或列/标量表达式、`AS`、可选 `FROM`、`WHERE`、`ORDER BY column [ASC/DESC]`、`LIMIT n [OFFSET m]` |
+| 多表查询 | `INNER JOIN`、`LEFT [OUTER] JOIN`、`RIGHT [OUTER] JOIN`、`CROSS JOIN`、逗号分隔的 `FROM`。支持 `ON`、表别名、`table.column` 和 `table.*` |
 | 查询计划 | `EXPLAIN SELECT ...` 返回访问路径及使用的索引名 |
-| 聚合 | 单独的 `COUNT(*)` 或 `COUNT(1)`，可带 `AS` 和 `WHERE` |
+| 聚合 | `GROUP BY` 标量表达式，投影支持 `COUNT(*)`、`COUNT(expr)`、`SUM(expr)`、`AVG(expr)`、`MIN(expr)`、`MAX(expr)` |
 | 更新 | `UPDATE t SET c = expression, ... [WHERE ...]`；右侧表达式均读取该行修改前的值 |
 | 删除 | `DELETE FROM t [WHERE ...]` |
 | 表达式 | 字面量、`?`、列、括号、`+ - * /`、比较、`AND OR NOT`、`IS [NOT] NULL` |
@@ -63,9 +64,11 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 每表最多 256 个二级索引。未显式命名的索引使用其第一列的列名。同表索引名须唯一，`PRIMARY` 保留给主键。索引支持所有列类型和多列键，编码后的索引键（含非唯一条目的主键后缀）最多 1 KiB。UNIQUE 索引拒绝重复的非 NULL 键，复合键中任一列为 NULL 时可重复。唯一性逐行检查，多行交换时没有延迟验证。
 
-不进行字符串到数值的隐式转换。整数除法向零截断，浮点/整数混合运算输出 REAL，除零报错。混合 INTEGER/REAL 比较保留整数精度。NULL 使用 SQL 三值逻辑：`NULL = NULL` 为 NULL，`WHERE NULL` 不匹配；请使用 `IS NULL`。布尔表达式不承诺短路求值。升序 NULL 在前、降序 NULL 在后；没有 ORDER BY 时不保证输出顺序。ORDER BY 使用源表列名，不解析投影别名或列序号。
+不进行字符串到数值的隐式转换。整数除法向零截断，浮点/整数混合运算输出 REAL，除零报错。混合 INTEGER/REAL 比较保留整数精度。NULL 使用 SQL 三值逻辑，`NULL = NULL` 为 NULL，`WHERE NULL` 和 `ON NULL` 均不匹配。布尔表达式不承诺短路求值。升序 NULL 在前、降序 NULL 在后。ORDER BY 支持源表列名；聚合查询还支持投影别名或聚合表达式。
 
-暂不支持 JOIN、子查询、GROUP BY、DISTINCT、其他聚合/函数、ALTER TABLE、外键、CHECK、复合主键、表达式索引、前缀索引、降序索引、自动增长、UPSERT、RETURNING 或保存点。
+JOIN 的各表使用同一事务快照。未限定的列名须在当前范围内唯一。外连接用 NULL 补齐未匹配一侧，随后再应用 WHERE。分组时 NULL 属于同一组，非聚合投影须与分组表达式相同，或只引用作为分组键的列。`COUNT(*)` 计全部行，其余聚合忽略 NULL。空输入上的全局聚合返回一行，COUNT 为 0，其余为 NULL。有 GROUP BY 时空输入没有组。
+
+暂不支持 `JOIN ... USING`、`NATURAL JOIN`、`FULL OUTER JOIN`、子查询、HAVING、ROLLUP、DISTINCT、聚合嵌套和其他函数，也不支持 ALTER TABLE、外键、CHECK、复合主键、表达式索引、前缀索引、降序索引、自动增长、UPSERT、RETURNING 或保存点。
 
 ## 查询计划
 
@@ -75,6 +78,7 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 - `index lookup` 使用完整的非 NULL 唯一键直接查询索引 Bucket，`index range` 使用二级索引最左列的等值、`IS NULL` 或范围界限。复合索引可使用连续等值列，并在下一列使用范围。例如索引 `(team, score)` 可处理 `team = ? AND score >= ?`。
 - `table scan` 扫描表 Bucket。此路径处理存在潜在计算错误的 AND 子表达式、OR、列间比较以及只有混合 INTEGER/REAL 比较的查询。混合数值比较按精确值执行。
 - `constant` 来自无 FROM 的 SELECT，`empty` 表示主键条件不可能匹配已存键。
+- `hash join` 用于兼容列之间的简单等值连接，包括逗号连接中符合此条件的 WHERE。其余连接使用 `nested loop join`。两者均在内存中物化连接结果，EXPLAIN 显示最外层的连接策略。
 
 候选行仍由原始 WHERE 表达式过滤。索引路径在每次执行时根据事务可见的表结构和参数决定，预编译语句可以跨索引变更使用。ORDER BY 和 LIMIT 在候选行物化后执行。
 

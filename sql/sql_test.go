@@ -437,7 +437,7 @@ func TestRejectedStatementsAndConstraints(t *testing.T) {
 	for _, q := range []string{
 		``, `SELECT`, `SELECT 1; SELECT 2`, `SELECT 1 eof; DROP TABLE t`, `SELECT 1 'or' 2`, `SELECT 'unterminated`, `SELECT 1 /*`,
 		`SELECT 1e999`, `SELECT 9223372036854775808`, `SELECT * FROM t JOIN t`, `SELECT DISTINCT id FROM t`,
-		`SELECT COUNT(id) FROM t`, `SELECT SUM(id) FROM t`, `SELECT 1 LIMIT -1`, `SELECT ?`,
+		`SELECT COUNT(DISTINCT id) FROM t`, `SELECT GROUP_CONCAT(id) FROM t`, `SELECT 1 LIMIT -1`, `SELECT ?`,
 		`SELECT missing FROM t`, `SELECT * FROM t WHERE missing = 1`, `SELECT * FROM t ORDER BY missing`,
 		`SELECT 9223372036854775807 + 1`, `SELECT -9223372036854775808 - 1`, `SELECT -9223372036854775808 / -1`,
 		`SELECT -1 * -9223372036854775808`, `SELECT 9223372036854775807 * 2`, `SELECT 1 / 0`, `SELECT 1.0 / 0`,
@@ -692,15 +692,14 @@ func TestCompilerRejectsUnsupportedASTBeforeMutation(t *testing.T) {
 	}
 	for _, q := range []string{
 		`SELECT * FROM t FOR UPDATE`, `SELECT * FROM t LOCK IN SHARE MODE`,
-		`SELECT DISTINCT n FROM t`, `SELECT n, COUNT(*) FROM t GROUP BY n`,
+		`SELECT DISTINCT n FROM t`, `SELECT n, COUNT(*) FROM t GROUP BY n HAVING COUNT(*) > 1`,
 		`SELECT * FROM t WHERE id IN (1, 2)`, `SELECT CASE WHEN TRUE THEN 1 ELSE 2 END`,
 		`SELECT * FROM t UNION SELECT * FROM t`, `WITH x AS (SELECT * FROM t) SELECT * FROM x`,
-		`SELECT * FROM t INTO OUTFILE 'unexpected-output'`, `SELECT COUNT(id) FROM t`,
-		`SELECT COUNT(DISTINCT 1) FROM t`, `SELECT SUM(n) FROM t`,
+		`SELECT * FROM t INTO OUTFILE 'unexpected-output'`, `SELECT COUNT(DISTINCT 1) FROM t`,
 		`SELECT * FROM t ORDER BY 1`, `SELECT * FROM t USE INDEX (PRIMARY)`,
 		`SELECT * FROM t WHERE n COLLATE utf8mb4_general_ci = 'a'`,
 		`SELECT _latin1'abc'`, `SELECT @@version`, `SELECT @user_variable`,
-		`SELECT GET_LOCK('lock', 1)`, `SELECT * FROM t JOIN t AS x ON t.id = x.id`,
+		`SELECT GET_LOCK('lock', 1)`, `SELECT * FROM t NATURAL JOIN t AS x`,
 	} {
 		t.Run(q, func(t *testing.T) {
 			rows, err := db.Query(q)

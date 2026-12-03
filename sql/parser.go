@@ -50,7 +50,7 @@ func compileSQL(query string) (*program, error) {
 	if err := c.statement(nodes[0], out); err != nil {
 		return nil, err
 	}
-	if out.where != nil {
+	if out.where != nil && out.table != "" {
 		out.terms, _ = indexTerms(nil, out.where.code)
 	}
 	return out, nil
@@ -103,7 +103,10 @@ func (g *astGuard) Enter(n ast.Node) (ast.Node, bool) {
 }
 func (g *astGuard) Leave(n ast.Node) (ast.Node, bool) { g.depth--; return n, g.err == nil }
 
-type compiler struct{ params map[ast.ParamMarkerExpr]int }
+type compiler struct {
+	params         map[ast.ParamMarkerExpr]int
+	qualifiedNames bool
+}
 
 func name(s string) (string, error) {
 	if !validName(s) {
@@ -116,6 +119,20 @@ func columnName(n *ast.ColumnName) (string, error) {
 		return "", unsupported("qualified column names")
 	}
 	return name(n.Name.O)
+}
+func columnReference(n *ast.ColumnName) (columnRef, error) {
+	if n == nil || n.Schema.O != "" {
+		return columnRef{}, unsupported("schema-qualified columns")
+	}
+	col, err := name(n.Name.O)
+	if err != nil {
+		return columnRef{}, err
+	}
+	ref := columnRef{name: col}
+	if n.Table.O != "" {
+		ref.table, err = name(n.Table.O)
+	}
+	return ref, err
 }
 func tableName(n *ast.TableName) (string, error) {
 	if n == nil || n.Schema.O != "" || len(n.IndexHints) > 0 || len(n.PartitionNames) > 0 || n.TableSample != nil || n.AsOf != nil || n.IsAlias {
@@ -140,6 +157,63 @@ func singleTable(ref *ast.TableRefsClause) (string, error) {
 		return "", unsupported("derived tables")
 	}
 	return tableName(table)
+}
+
+func (c *compiler) selectSource(n ast.ResultSetNode, names map[string]bool) (*tableSource, error) {
+	switch n := n.(type) {
+	case *ast.TableSource:
+		table, ok := n.Source.(*ast.TableName)
+		if !ok {
+			if join, ok := n.Source.(*ast.Join); ok && n.AsName.O == "" {
+				return c.selectSource(join, names)
+			}
+			return nil, unsupported("derived tables")
+		}
+		tableID, err := tableName(table)
+		if err != nil {
+			return nil, err
+		}
+		alias, err := name(cmp.Or(n.AsName.O, tableID))
+		if err != nil {
+			return nil, err
+		}
+		if names[alias] {
+			return nil, fmt.Errorf("%w: duplicate table name or alias %s", ErrConstraint, alias)
+		}
+		names[alias] = true
+		return &tableSource{table: tableID, alias: alias}, nil
+	case *ast.Join:
+		if len(n.Using) != 0 || n.NaturalJoin || n.StraightJoin {
+			return nil, unsupported("USING, NATURAL JOIN or STRAIGHT_JOIN")
+		}
+		left, err := c.selectSource(n.Left, names)
+		if err != nil {
+			return nil, err
+		}
+		if n.Right == nil {
+			return left, nil
+		}
+		source := &tableSource{left: left}
+		switch n.Tp {
+		case ast.CrossJoin:
+		case ast.LeftJoin:
+			source.join = leftJoin
+		case ast.RightJoin:
+			source.join = rightJoin
+		default:
+			return nil, unsupported("join type")
+		}
+		source.right, err = c.selectSource(n.Right, names)
+		if err != nil {
+			return nil, err
+		}
+		if n.On != nil {
+			source.on, err = c.expression(n.On.Expr)
+		}
+		return source, err
+	default:
+		return nil, unsupported("FROM source")
+	}
 }
 
 func (c *compiler) statement(node ast.StmtNode, p *program) error {
@@ -421,8 +495,8 @@ func columnType(t *types.FieldType) (string, error) {
 }
 
 func (c *compiler) selectStatement(n *ast.SelectStmt, p *program) error {
-	if n.Kind != ast.SelectStmtKindSelect || n.Distinct || n.GroupBy != nil || n.Having != nil || len(n.WindowSpecs) > 0 || n.LockInfo != nil || len(n.TableHints) > 0 || n.SelectIntoOpt != nil || n.AfterSetOperator != nil || n.With != nil || n.AsViewSchema || len(n.Lists) > 0 {
-		return unsupported("SELECT aggregates/grouping, DISTINCT, windows, locking, hints, INTO, sets or CTE")
+	if n.Kind != ast.SelectStmtKindSelect || n.Distinct || n.Having != nil || len(n.WindowSpecs) > 0 || n.LockInfo != nil || len(n.TableHints) > 0 || n.SelectIntoOpt != nil || n.AfterSetOperator != nil || n.With != nil || n.AsViewSchema || len(n.Lists) > 0 {
+		return unsupported("SELECT HAVING, DISTINCT, windows, locking, hints, INTO, sets or CTE")
 	}
 	if o := n.SelectStmtOpts; o != nil {
 		if o.Distinct || o.SQLBigResult || o.SQLBufferResult || o.SQLSmallResult || o.CalcFoundRows || o.StraightJoin || o.Priority != mysql.NoPriority || len(o.TableHints) > 0 {
@@ -430,18 +504,27 @@ func (c *compiler) selectStatement(n *ast.SelectStmt, p *program) error {
 		}
 	}
 	p.query = true
+	c.qualifiedNames = true
 	var err error
 	if n.From != nil {
-		p.table, err = singleTable(n.From)
+		if n.From.TableRefs == nil {
+			return unsupported("missing FROM source")
+		}
+		p.from, err = c.selectSource(n.From.TableRefs, make(map[string]bool))
 		if err != nil {
 			return err
 		}
-		p.code = append(p.code, opOpenRead)
+		if p.from.right == nil {
+			p.table = p.from.table
+			p.code = append(p.code, opOpenRead)
+		} else {
+			p.code = append(p.code, opOpenJoin)
+		}
 	}
 	if n.Fields == nil || len(n.Fields.Fields) == 0 {
 		return unsupported("empty SELECT list")
 	}
-	aggregate := false
+	aggregate := n.GroupBy != nil
 	for _, field := range n.Fields.Fields {
 		proj := projection{}
 		if field.AsName.O != "" {
@@ -451,26 +534,20 @@ func (c *compiler) selectStatement(n *ast.SelectStmt, p *program) error {
 			}
 		}
 		if field.WildCard != nil {
-			if field.WildCard.Schema.O != "" || field.WildCard.Table.O != "" || p.table == "" || proj.alias != "" {
-				return unsupported("qualified wildcards or wildcard without table")
+			if field.WildCard.Schema.O != "" || p.from == nil || proj.alias != "" {
+				return unsupported("schema-qualified wildcards, wildcard aliases or wildcard without table")
+			}
+			if field.WildCard.Table.O != "" {
+				proj.qualifier, err = name(field.WildCard.Table.O)
+				if err != nil {
+					return err
+				}
 			}
 			proj.kind = projectAll
 		} else if agg, ok := field.Expr.(*ast.AggregateFuncExpr); ok {
-			if len(n.Fields.Fields) != 1 || !strings.EqualFold(agg.F, "count") || agg.Distinct || agg.Order != nil || len(agg.Args) != 1 {
-				return unsupported("aggregates other than standalone COUNT(*)")
-			}
-			v, ok := agg.Args[0].(ast.ValueExpr)
-			if !ok {
-				return unsupported("COUNT arguments other than * or 1")
-			}
-			value, err := literalValue(v)
-			if err != nil {
+			if err := c.aggregate(agg, &proj); err != nil {
 				return err
 			}
-			if value != int64(1) {
-				return unsupported("COUNT arguments other than * or 1")
-			}
-			proj.kind = projectCount
 			aggregate = true
 		} else {
 			proj.expr, err = c.expression(field.Expr)
@@ -484,21 +561,41 @@ func (c *compiler) selectStatement(n *ast.SelectStmt, p *program) error {
 	if err != nil {
 		return err
 	}
-	if n.OrderBy != nil {
-		if aggregate {
-			return unsupported("ORDER BY with COUNT(*)")
+	if n.GroupBy != nil {
+		if n.GroupBy.Rollup {
+			return unsupported("GROUP BY WITH ROLLUP")
 		}
+		for _, item := range n.GroupBy.Items {
+			if item.Desc {
+				return unsupported("GROUP BY ordering")
+			}
+			x, err := c.expression(item.Expr)
+			if err != nil {
+				return err
+			}
+			p.group = append(p.group, x)
+		}
+	}
+	if n.OrderBy != nil {
 		for _, item := range n.OrderBy.Items {
+			if agg, ok := item.Expr.(*ast.AggregateFuncExpr); ok && aggregate {
+				var proj projection
+				if err := c.aggregate(agg, &proj); err != nil {
+					return err
+				}
+				p.order = append(p.order, ordering{aggregate: &proj, desc: item.Desc})
+				continue
+			}
 			col, ok := item.Expr.(*ast.ColumnNameExpr)
 			// PingCAP's NullOrder means ASC/DESC was omitted, not NULLS FIRST/LAST.
 			if !ok {
 				return unsupported("ORDER BY expressions or positions")
 			}
-			colName, err := columnName(col.Name)
+			ref, err := columnReference(col.Name)
 			if err != nil {
 				return err
 			}
-			p.order = append(p.order, ordering{colName, item.Desc})
+			p.order = append(p.order, ordering{column: ref, desc: item.Desc})
 		}
 	}
 	if n.Limit != nil {
@@ -512,21 +609,51 @@ func (c *compiler) selectStatement(n *ast.SelectStmt, p *program) error {
 		}
 	}
 	p.code = append(p.code, opBind)
-	if p.table != "" {
+	switch {
+	case p.table != "":
 		p.code = append(p.code, opScan)
-	} else {
+	case p.from != nil:
+		p.code = append(p.code, opJoin)
+	default:
 		p.code = append(p.code, opSingleton)
 	}
 	p.code = append(p.code, opFilter)
+	p.grouped = aggregate
 	if aggregate {
-		p.code = append(p.code, opCount, opSlice, opProject)
-	} else {
-		if len(p.order) > 0 {
-			p.code = append(p.code, opSort)
-		}
-		p.code = append(p.code, opSlice, opProject)
+		p.code = append(p.code, opGroup)
 	}
+	if len(p.order) > 0 {
+		p.code = append(p.code, opSort)
+	}
+	p.code = append(p.code, opSlice, opProject)
 	return nil
+}
+
+func (c *compiler) aggregate(agg *ast.AggregateFuncExpr, proj *projection) error {
+	if agg.Distinct || agg.Order != nil || len(agg.Args) != 1 {
+		return unsupported("DISTINCT, ordering or multiple aggregate arguments")
+	}
+	switch strings.ToLower(agg.F) {
+	case "count":
+		proj.kind = projectCount
+		// The parser represents COUNT(*) as COUNT(1).
+		if literal, ok := agg.Args[0].(ast.ValueExpr); ok && literal.GetValue() == int64(1) {
+			return nil
+		}
+	case "sum":
+		proj.kind = projectSum
+	case "avg":
+		proj.kind = projectAvg
+	case "min":
+		proj.kind = projectMin
+	case "max":
+		proj.kind = projectMax
+	default:
+		return unsupported("aggregate function " + agg.F)
+	}
+	var err error
+	proj.expr, err = c.expression(agg.Args[0])
+	return err
 }
 
 func literalValue(n ast.ValueExpr) (driver.Value, error) {
@@ -600,7 +727,7 @@ func (c *compiler) emit(n ast.ExprNode, x *expression) error {
 	case ast.ParamMarkerExpr:
 		in.op = pushParameter
 		var ok bool
-		in.param, ok = c.params[n]
+		in.slot, ok = c.params[n]
 		if !ok {
 			return unsupported("unbound parameter marker")
 		}
@@ -613,11 +740,14 @@ func (c *compiler) emit(n ast.ExprNode, x *expression) error {
 		in.value = v
 	case *ast.ColumnNameExpr:
 		in.op = pushColumn
-		v, err := columnName(n.Name)
+		ref, err := columnReference(n.Name)
 		if err != nil {
 			return err
 		}
-		in.name = v
+		if ref.table != "" && !c.qualifiedNames {
+			return unsupported("qualified columns outside SELECT")
+		}
+		in.name, in.table = ref.name, ref.table
 	case *ast.ParenthesesExpr:
 		return c.emit(n.Expr, x)
 	case *ast.IsNullExpr:

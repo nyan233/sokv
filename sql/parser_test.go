@@ -16,6 +16,8 @@ func FuzzParser(f *testing.F) {
 		`SELECT 1 eof; DELETE FROM t`, `SELECT 1 'and' 2`, `SELECT (((`,
 		"SELECT `col` + ? FROM `t` ORDER BY `col` LIMIT ?, ?",
 		`SELECT COUNT(*) FROM t LIMIT ?, ?`, `DELETE FROM t LIMIT 1`,
+		`SELECT a.k, COUNT(b.k) FROM a LEFT JOIN b ON a.k = b.k GROUP BY a.k`,
+		`SELECT SUM(a.k + ?) AS n FROM a, b WHERE a.k = b.k ORDER BY n`,
 	} {
 		f.Add(query)
 	}
@@ -35,6 +37,9 @@ func FuzzParser(f *testing.F) {
 		}
 		for _, p := range st.selects {
 			check(p.expr)
+		}
+		for _, key := range st.group {
+			check(key)
 		}
 		for _, d := range st.definitions {
 			check(d.def)

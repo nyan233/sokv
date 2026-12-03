@@ -67,10 +67,22 @@ defer write.Close()
 ## 支持范围
 
 - `CREATE/DROP TABLE`、`CREATE [UNIQUE] INDEX`、`DROP INDEX ... ON ...`、`INSERT/SELECT/UPDATE/DELETE`、`WHERE`、`ORDER BY`、`LIMIT`、`COUNT(*)`。
+- `INNER JOIN`、`LEFT JOIN`、`RIGHT JOIN`、`CROSS JOIN`、逗号分隔的多表 `FROM`，支持表别名和 `alias.column`、`alias.*`。
+- `GROUP BY`，以及 `COUNT(*)`、`COUNT(expr)`、`SUM`、`AVG`、`MIN`、`MAX`。分组结果可按聚合表达式或投影别名排序。
 - `INTEGER`、`REAL`、`TEXT`、`BOOLEAN`、`BLOB`，支持单列主键、二级索引、`UNIQUE`、`NOT NULL` 和常量默认值。
 - Begin 快照及事务内读到自己的写入；不同表可并发写，同表写事务串行。
 
 主键等值查询直接查表 Bucket。二级索引支持最左等值前缀和下一列的范围查找，例如 `EXPLAIN SELECT id FROM users WHERE name = ?` 返回 `index range` 和 `users_name`。DML 在同一事务维护索引，建索引时回填现有行。复杂谓词和混合数值比较的回退条件见[查询计划](../docs/sql-design.md#查询计划)。
+
+例如，统计每个用户的订单数，保留没有订单的用户：
+
+```sql
+SELECT u.id, u.name, COUNT(o.id) AS order_count
+FROM users AS u
+LEFT JOIN orders AS o ON o.user_id = u.id
+GROUP BY u.id, u.name
+ORDER BY order_count DESC, u.id
+```
 
 执行错误可能使整个显式事务回滚。旧数据库文件需使用对应旧版本导出，再导入新文件。[事务与错误处理](../docs/sql-design.md#事务与并发) · [格式兼容性](../docs/sql-design.md#存储与边界)
 
