@@ -17,7 +17,6 @@ func main() {
     db, err := sokv.Open(sokv.Config{
         RootDir: "dbset",
         Name: "example",
-        BufferPoolPages: 4096, // 32 MiB 原始页数据，解码视图和 WAL/事务元数据另计
         IOWorkers: 4,       // 数据文件的原生 I/O worker 数，默认 4
         QueueDepth: 256,    // 每 worker 的请求深度，默认 256；macOS 原生窗口上限 16
     })
@@ -38,7 +37,47 @@ func main() {
 
 泛型入口 `NewBTreeDisk[K,V](config, keyCodec, valueCodec)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 在 `api.go` 中封装当前 B-link/MVCC 引擎，可参考[泛型示例](../example/quick_start.go)。`DB.Begin(ctx, readOnly)` 和泛型 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。`Uint64Codec` 的大端编码保持数值顺序；JSON 编码不保证任意类型的语义排序。
 
-### 选择并发策略
+## 实例与文件数据库
+
+`Instance` 管理共享资源，`DB` 表示一个文件数据库。`sokv.Open` 使用进程内的 `sokv.DefaultInstance()`；默认实例的所有文件数据库共用 **16,384 页，即 128 MiB 原始页数据**的缓存预算。页面按需分配，热点文件可以使用其他文件闲置的容量。
+
+服务器可以创建自己的实例，独立控制总缓存预算和生命周期：
+
+```go
+instance, err := sokv.NewInstance(sokv.InstanceConfig{
+    BufferPoolPages: 131072, // 整个实例共用 1 GiB 原始页容量
+})
+if err != nil { panic(err) }
+defer instance.Close() // 关闭实例下的所有文件 DB，等待已有事务结束
+
+users, err := instance.Open(sokv.Config{RootDir: "data", Name: "users"})
+if err != nil { panic(err) }
+defer users.Close()
+
+events, err := instance.Open(sokv.Config{RootDir: "data", Name: "events"})
+if err != nil { panic(err) }
+defer events.Close()
+// users 和 events 共用上述预算；各自通过 Begin 开启事务。
+```
+
+`Instance.Open` 在文件不存在时创建，存在时打开并恢复。同一实例不能重复打开同一路径，重复调用返回 `ErrAlreadyOpen`；关闭该文件 DB 后可以重开。不同实例的资源独立，文件独占锁仍阻止同时打开同一个数据库。
+
+| 配置 | 含义 |
+| --- | --- |
+| `InstanceConfig.BufferPoolPages` | 实例总页数，0 为 16,384，最小 16；可以配置更大的服务器预算 |
+| `Config.BufferPoolPages` | 可选的单文件使用上限，0 允许使用整个实例预算；非零必须在 16～实例总页数之间，不预留容量 |
+
+**配置迁移：**原先通过 `Config.BufferPoolPages` 设置大于 16,384 的容量，现在需要先创建预算足够大的 `Instance`。不要把每个文件的上限相加当作实际分配量；所有文件的驻留页数之和受实例总预算约束。
+
+`Instance.Stats()` 返回总容量、驻留页数、脏页数、已打开文件数以及当前挂载文件的命中、缺页和淘汰统计。`DB.Stats()` 继续观察单文件；其中 `BufferCapacity` 是该文件允许使用的上限。实例计数器汇总当前挂载文件，关闭文件后不保留其累计计数。
+
+共享资源包括缓存预算、CLOCK 淘汰、跨文件刷脏压力调度和统计。每个文件的 WAL、事务/锁、恢复状态、I/O 队列和刷脏执行器仍独立；事务只能操作其所属文件 DB。SQL 连接和表通过所用的文件 DB 参与实例缓存。泛型入口可使用 `NewBTreeDiskWithInstance(instance, config, keyCodec, valueCodec)`，原来的 `NewBTreeDisk` 使用默认实例。
+
+`DB.Close()` 只关闭该文件并归还缓存容量；`Instance.Close()` 拒绝新文件和新事务，等待已有事务结束，再关闭全部文件。先关闭 SQL 连接池，并提交或关闭全部事务。`DefaultInstance().Close()` 永久关闭进程默认实例，独立生命周期应使用 `NewInstance`。
+
+页容量不是进程 RSS 上限：解码视图、每个文件的 WAL 缓冲、事务状态及 I/O 请求等另外占用内存。在多个文件同时占满缓存、分配新页且没有可回收页时，操作可能返回 `ErrBufferFull`；调用方应结束当前事务，再决定是否重试。
+
+## 选择并发策略
 
 `Begin(ctx, false)` 默认使用 `Pessimistic`。需要乐观策略时使用 `BeginWithOptions`：
 
@@ -84,7 +123,7 @@ return tx.Commit()
 
 `IOWorkers` 可设为 1～64，`QueueDepth` 可设为 1～1024；设为 0 使用默认值。这些值控制应用侧 worker 和队列窗口，不配置内核后台线程数，也不保证映射到相同数量的 NVMe 硬件队列。队列满时提交会等待。
 
-缓存容量统一使用 `BufferPoolPages`，默认 1024 页（8 MiB 原始页数据），最少 16 页。旧配置项 `MaxPageCacheSize`、`MaxFreeListPageCacheSize` 已移除。
+缓存总量由 `InstanceConfig.BufferPoolPages` 控制，具体配置见[实例与文件数据库](#实例与文件数据库)。旧配置项 `MaxPageCacheSize`、`MaxFreeListPageCacheSize` 已移除。
 
 ## 验证与压测
 
@@ -102,6 +141,8 @@ CGO_ENABLED=0 go test -tags research -count=1 -timeout 5m ./...
 go-ycsb 的 sokv / bbolt / Badger / Pebble 独立测试模块见 [benchmarks/ycsb](../benchmarks/ycsb/README.md)，实测结果见 [docs/ycsb-kv-results.md](ycsb-kv-results.md)。
 
 多 worker 的配置、跨队列屏障与新旧版本对照见 [docs/io-workers-results.md](io-workers-results.md)。
+
+实例共享缓存的容量利用、单文件读写和四文件并发写对比见[共享缓存验证与性能](instance-results.md)。
 
 首轮布局/缓存优化实测与复现命令见 [docs/nvme-optimization-results.md](nvme-optimization-results.md)；macOS 本地数字不代表 Linux NVMe 性能。
 

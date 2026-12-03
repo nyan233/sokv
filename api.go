@@ -9,15 +9,22 @@ import (
 // BTreeDisk is the typed facade over the concurrent B-link/MVCC engine.
 // Keys are ordered by their encoded bytes; the codec must preserve the desired order.
 type BTreeDisk[K, V any] struct {
-	mu     sync.Mutex
-	config Config
-	key    Codec[K]
-	value  Codec[V]
-	db     *DB
+	mu       sync.Mutex
+	instance *Instance
+	config   Config
+	key      Codec[K]
+	value    Codec[V]
+	db       *DB
 }
 
 func NewBTreeDisk[K, V any](c Config, k Codec[K], v Codec[V]) *BTreeDisk[K, V] {
-	return &BTreeDisk[K, V]{config: c, key: k, value: v}
+	return NewBTreeDiskWithInstance(DefaultInstance(), c, k, v)
+}
+
+// NewBTreeDiskWithInstance uses the supplied instance's shared resources.
+// The caller retains ownership of the instance; closing the tree closes its file DB.
+func NewBTreeDiskWithInstance[K, V any](instance *Instance, c Config, k Codec[K], v Codec[V]) *BTreeDisk[K, V] {
+	return &BTreeDisk[K, V]{instance: instance, config: c, key: k, value: v}
 }
 func (b *BTreeDisk[K, V]) Init() error {
 	b.mu.Lock()
@@ -28,7 +35,7 @@ func (b *BTreeDisk[K, V]) Init() error {
 	if b.key == nil || b.value == nil {
 		return errors.New("nil codec")
 	}
-	db, e := Open(b.config)
+	db, e := b.instance.Open(b.config)
 	if e == nil {
 		b.db = db
 	}

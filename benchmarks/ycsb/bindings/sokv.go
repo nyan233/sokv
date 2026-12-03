@@ -11,18 +11,23 @@ import (
 )
 
 type sokvStore struct {
-	db      *sokv.DB
-	retries *atomic.Uint64
+	instance *sokv.Instance
+	db       *sokv.DB
+	retries  *atomic.Uint64
 }
 
 func openSOKV(p *properties.Properties, retries *atomic.Uint64) (store, error) {
-	db, err := sokv.Open(sokv.Config{RootDir: p.GetString("dir", ""), Name: "ycsb", BufferPoolPages: p.GetInt("cache_mib", 32) * 1024 * 1024 / sokv.PageSize, IOWorkers: p.GetInt("sokv.io_workers", 4), QueueDepth: p.GetInt("sokv.queue_depth", 256)})
+	instance, err := sokv.NewInstance(sokv.InstanceConfig{BufferPoolPages: p.GetInt("cache_mib", 32) * 1024 * 1024 / sokv.PageSize})
 	if err != nil {
 		return nil, err
 	}
-	return &sokvStore{db, retries}, nil
+	db, err := instance.Open(sokv.Config{RootDir: p.GetString("dir", ""), Name: "ycsb", IOWorkers: p.GetInt("sokv.io_workers", 4), QueueDepth: p.GetInt("sokv.queue_depth", 256)})
+	if err != nil {
+		return nil, errors.Join(err, instance.Close())
+	}
+	return &sokvStore{instance: instance, db: db, retries: retries}, nil
 }
-func (s *sokvStore) close() error { return s.db.Close() }
+func (s *sokvStore) close() error { return s.instance.Close() }
 func (s *sokvStore) get(ctx context.Context, key []byte) ([]byte, error) {
 	tx, err := s.db.Begin(ctx, true)
 	if err != nil {

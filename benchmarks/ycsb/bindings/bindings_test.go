@@ -24,6 +24,11 @@ func TestBindingsRecordSemantics(t *testing.T) {
 			p := properties.NewProperties()
 			p.MustSet("dir", filepath.Join(root, engine))
 			p.MustSet("cache_mib", "8")
+			if engine == "sokv" {
+				// The benchmark owns an instance, so configurations larger than
+				// the process default must also work through close and reopen.
+				p.MustSet("cache_mib", "256")
+			}
 			db, err := Open(engine, p)
 			if err != nil {
 				t.Fatal(err)

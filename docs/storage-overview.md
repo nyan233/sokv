@@ -14,7 +14,8 @@
 - 普通 `Get/Scan` 不获取事务键锁或页写锁，也不登记读依赖，而是读取原子发布的完整页视图。不同键的写事务可并发，同页修改持有短页锁。`GetForUpdate` 显式保护点读依赖，包括不存在的键。
 - 不提供 SQL 串行化保证；未保护的跨键读依赖仍可能发生 write skew。范围读取不会阻止其他事务插入，其结果仍保持 Begin 快照；`GetForUpdate` 不保护区间或谓词。
 - ARIES 的 analysis / redo / undo、事务 prevLSN、pageLSN、dirty-page recLSN、CLR / undoNextLSN、逻辑撤销，以及不强制数据页落盘的 checkpoint。页从干净变脏时记录完整后镜像，随后叶子 key/head 更新和小版本槽追加使用增量 redo；结构动作仍使用完整镜像，只 redo、不 undo。
-- STEAL / NO-FORCE Buffer Pool：固定容量，缓存命中直接读取不可变视图，写入和缺页使用 pin/unpin。CLOCK 优先淘汰清洁页；脏页达到容量的 75% 或缺少清洁 victim 时，唤醒共享刷脏器批量提交写入，并等待整批持久化完成。写页前强制对应 WAL 持久化；提交由 WAL 分组持久化完成，不要求全部数据页立即刷盘。
+- STEAL / NO-FORCE Buffer Pool：同一个 `Instance` 下的所有文件 DB、事务及 SQL 连接/表共享页预算。默认实例共用 16,384 页（128 MiB 原始页数据），通过 `InstanceConfig.BufferPoolPages` 配置总量；可用 `Config.BufferPoolPages` 限制单文件份额，页帧按需分配。缓存命中直接读取不可变视图，写入和缺页使用 pin/unpin。实例 CLOCK 可以跨文件淘汰清洁页，热点文件利用闲置容量。脏页达到单文件上限或实例容量的 75%，或缺少清洁 victim 时，共享调度器唤醒各文件独立的刷脏器。写页前强制对应文件的 WAL 持久化；提交由 WAL 分组持久化完成，不要求全部数据页立即刷盘。
+- `sokv.Open` 使用 `DefaultInstance()`；`NewInstance` 提供独立资源和生命周期。WAL、事务/锁、恢复、原生 I/O 队列与持久化屏障仍按文件隔离，不支持跨文件事务。关闭文件归还缓存容量，关闭实例会等待已有事务结束并关闭其下全部文件；[配置与生命周期示例](kv-guide.md#实例与文件数据库)。
 - 在线 MVCC vacuum：按最老快照冻结版本、清理旧链和墓碑；等待相关读事务退出后才复用页面，并先持久化回收记录。活跃写事务所需的版本与 ARIES 撤销链继续保留。
 - WAL 回收：后台复制所需日志，写事务继续运行；最后在写屏障内追平至多 256 KiB 尾部、持久化控制记录并切换。活跃写事务钉住日志前缀时跳过重复复制。LSN 始终递增，双槽控制记录校验代次及必需 checkpoint。
 - 小于等于 2 KiB 的 value 版本共用固定槽页，稳定槽号支持 MVCC 链和回滚；大值使用独立版本页与溢出页。槽复用同样等待读事务退出，`VacuumStats.ReclaimedSlots` 单独计数。

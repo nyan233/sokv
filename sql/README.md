@@ -39,6 +39,8 @@ func example(kv *sokv.DB) error {
 
 在新数据库上运行此例。参数使用 `?`；事务通过 `db.BeginTx`、`tx.Commit` 和 `tx.Rollback` 管理，也支持预编译语句和 Context 接口。先关闭 SQL 连接池，再关闭底层 KV。
 
+底层 KV 可以由 `sokv.Open` 或自建的 `Instance.Open` 打开。同一实例下的文件 DB、SQL 连接和表共享缓存预算；SQL Connector 借用文件 DB，不拥有实例。先关闭 SQL 连接池，再关闭文件 DB 或整个实例，见[实例与文件数据库](../docs/kv-guide.md#实例与文件数据库)。
+
 ## 支持范围
 
 - `CREATE/DROP TABLE`、`INSERT/SELECT/UPDATE/DELETE`、`WHERE`、`ORDER BY`、`LIMIT`、`COUNT(*)`。

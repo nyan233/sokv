@@ -1,5 +1,15 @@
 # Validation record
 
+## Shared resource instances — 2026-12-03
+
+`Instance` now owns multiple file databases with a shared CLOCK/page budget, pressure dispatcher and aggregate statistics. Package Open uses a process default with 16,384 pages; explicit instances support larger independent budgets. Per-file caps reserve no capacity. Close and failed recovery detach all frames, while WAL, transaction identity, recovery, native queues and durability barriers remain file-local. The v06 format is unchanged.
+
+The final no-cgo research suite passed (engine 13.226 s, direct I/O 0.576 s, SQL 2.559 s), as did the full research race suite (engine 18.538 s, direct I/O 1.463 s, SQL 4.570 s) and vet. Every root package's research tests cross-compiled without cgo for Linux amd64/arm64, Windows amd64 and Darwin amd64. Native execution was Darwin arm64 only.
+
+New tests cover borrowing idle capacity and cross-file eviction without page-ID confusion, optional file caps, independent/default instance lifetimes, same-path admission, simultaneous Open/Close, draining all files' active transactions, failed-recovery cleanup, a fully pinned shared budget, and typed-facade ownership. Concurrent file writers and vacuum preserve old snapshots under a 32-page total budget. A paused file flush does not prevent its peer's cleaner from finishing. A subprocess crashes with winners and STEAL-flushed losers in two files; both recover independently in opposite orders and across repeated reopen under a 16-page budget. These are process-crash tests, not physical power-cut validation.
+
+The go-ycsb binding now owns an instance so its `cache_mib` remains independently configurable above the default 128 MiB limit; its record-semantics/reopen test uses 256 MiB of on-demand capacity. The final YCSB module race suite passed (bindings 2.049 s), as did vet. Performance results, limitations and all 50 observations are in [instance results](instance-results.md) and [samples](instance-samples.csv). Shared capacity removes repeated misses in a deliberately uneven hot/cold workload; the original resident-read and batch-write paths have no established speedup. Artifacts remain under `/private/tmp/sokv-instance-validation-fjwffhwq`; no files were deleted or system settings changed.
+
 ## Incremental WAL and recovery — v06 (2026-12-03)
 
 Leaf key/head changes and packed-version appends now use physiological deltas after the first full image of each dirty epoch. Flush, fuzzy checkpoint and WAL recycling preserve that full-image anchor until a successful unchanged data writeback; recovery checks the exact predecessor and resulting whole-page CRC. Splits, allocation, large values and vacuum freezing/cleanup retain full-image logging. Logical undo and CLR undoNextLSN are unchanged. The incompatible v06 format explicitly rejects v05.

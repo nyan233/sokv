@@ -28,8 +28,11 @@ var (
 // Config creates a new-format database in RootDir/Name.{data,wal,wal.alt,control}. Old prototype
 // files are not migrated or overwritten. All data and WAL I/O bypasses OS caching.
 type Config struct {
-	RootDir         string
-	Name            string
+	RootDir string
+	Name    string
+	// BufferPoolPages optionally caps this file within its instance's shared
+	// budget. Zero permits the full instance budget; no pages are reserved.
+	// Configure InstanceConfig.BufferPoolPages to change the total budget.
 	BufferPoolPages int
 	// IOWorkers controls data-file submission/completion workers (default 4).
 	// WAL banks and the control file each retain one worker.
@@ -60,6 +63,8 @@ type checkpoint struct {
 }
 
 type DB struct {
+	instance *Instance
+	path     string
 	config   Config
 	wal      *wal
 	walFiles *walFiles
@@ -85,7 +90,10 @@ type DB struct {
 	stop, stopped chan struct{}
 }
 
-func Open(config Config) (db *DB, err error) {
+// Open creates or opens a file database through DefaultInstance.
+func Open(config Config) (*DB, error) { return DefaultInstance().Open(config) }
+
+func openDatabase(config Config, cache *pageCache) (db *DB, err error) {
 	if config.RootDir == "" {
 		config.RootDir = "."
 	}
@@ -94,12 +102,6 @@ func Open(config Config) (db *DB, err error) {
 	}
 	if filepath.Base(config.Name) != config.Name || config.Name == "." || config.Name == ".." {
 		return nil, errors.New("invalid database name")
-	}
-	if config.BufferPoolPages == 0 {
-		config.BufferPoolPages = 1024
-	}
-	if config.BufferPoolPages < 16 {
-		return nil, errors.New("BufferPoolPages must be at least 16")
 	}
 	if config.QueueDepth == 0 {
 		config.QueueDepth = directio.DefaultQueueDepth
@@ -152,13 +154,14 @@ func Open(config Config) (db *DB, err error) {
 		return nil, err
 	}
 	db = &DB{config: config, wal: w, walFiles: files, locks: newLockManager(), states: make(map[uint64]txState), stop: make(chan struct{}), stopped: make(chan struct{})}
-	db.pool = newBufferPool(data, w, config.BufferPoolPages)
+	db.pool = newBufferPool(data, w, config.BufferPoolPages, cache)
 	db.tree = &blinkTree{pool: db.pool, compare: bytes.Compare}
 	if err = db.recover(); err == nil {
 		err = files.reclaimInactive()
 	}
 	if err != nil {
 		db.pool.stopCleaner()
+		db.pool.detach()
 		w.close()
 		files.close()
 		data.Close()
@@ -343,6 +346,14 @@ func (db *DB) Close() error {
 		db.stateMu.Lock()
 		db.closeErr = errors.Join(db.closeErr, db.fatal)
 		db.stateMu.Unlock()
+		db.pool.detach()
+		if db.instance != nil {
+			db.instance.mu.Lock()
+			if db.instance.databases[db.path] == db {
+				delete(db.instance.databases, db.path)
+			}
+			db.instance.mu.Unlock()
+		}
 	})
 	return db.closeErr
 }
