@@ -101,13 +101,19 @@ func (f *darwinFile) run(depth int, next func() *request) {
 	pins := make([]runtime.Pinner, depth)
 	cbs := make([]*darwinAIOCB, depth)
 	remaining := 0
+	var retry *request
 	for {
+	fill:
 		for i := range reqs {
 			if reqs[i] != nil || f.failed != nil {
 				continue
 			}
 			for {
-				r := next()
+				r := retry
+				if r == nil {
+					r = next()
+				}
+				retry = nil
 				if r == nil {
 					break
 				}
@@ -116,6 +122,13 @@ func (f *darwinFile) run(depth int, next func() *request) {
 				pins[i].Pin(cb.buf)
 				if err := darwinAIOSubmit(cb, r.write); err != 0 {
 					pins[i].Unpin()
+					if err == syscall.EAGAIN {
+						// The request was not queued. Keep ownership and reap
+						// accepted I/O before retrying, freeing process/global
+						// AIO capacity shared by all files and workers.
+						retry = r
+						break fill
+					}
 					r.complete(Result{Err: err})
 					continue
 				}
@@ -126,6 +139,15 @@ func (f *darwinFile) run(depth int, next func() *request) {
 			}
 		}
 		if remaining == 0 {
+			if retry != nil {
+				if f.failed == nil {
+					// Another worker/process owns the quota; there is no
+					// local completion to wait on. Avoid a busy retry loop.
+					time.Sleep(time.Millisecond)
+					continue
+				}
+				retry.complete(Result{Err: f.failed})
+			}
 			if f.failed != nil {
 				failRequests(next, f.failed)
 			}

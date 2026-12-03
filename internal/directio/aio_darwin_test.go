@@ -5,11 +5,13 @@ package directio
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -140,5 +142,105 @@ func TestDarwinAIOReportsCompletionError(t *testing.T) {
 	got := Aligned(Alignment)
 	if n, err := f.ReadAt(got, 0).Wait(); err != nil || n != len(got) || !bytes.Equal(got, seed) {
 		t.Fatalf("read after failed operation: n=%d err=%v", n, err)
+	}
+}
+
+func TestDarwinAIOQueuePressure(t *testing.T) {
+	for _, available := range []int{0, 2} {
+		t.Run(fmt.Sprintf("available_%d", available), func(t *testing.T) {
+			dir, err := os.MkdirTemp("", "sokv-aio-pressure-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("artifacts: %s", dir)
+			f, err := Open(filepath.Join(dir, "pressure.data"), 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := f.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			backend := f.b.(*darwinFile)
+			limit, err := unix.SysctlUint32("kern.aioprocmax")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Read EOF and deliberately retain completed requests until aio_return.
+			// This consumes the real process quota, without changing any sysctl.
+			var blockers []*darwinAIOCB
+			pins := make([]runtime.Pinner, int(limit)+1)
+			released := 0
+			release := func(count int) {
+				for range count {
+					cb := blockers[released]
+					backend.ready([]*darwinAIOCB{cb})
+					if _, err := darwinAIOReturn(cb); err != 0 {
+						t.Errorf("release quota: %v", err)
+					}
+					pins[released].Unpin()
+					released++
+				}
+			}
+			t.Cleanup(func() { release(len(blockers) - released) })
+			for i := range pins {
+				buf := Aligned(Alignment)
+				cb := &darwinAIOCB{fd: int32(backend.file.Fd()), buf: &buf[0], nbytes: Alignment}
+				pins[i].Pin(cb)
+				pins[i].Pin(cb.buf)
+				err := darwinAIOSubmit(cb, false)
+				if err != 0 {
+					pins[i].Unpin()
+					if err != syscall.EAGAIN {
+						t.Fatalf("fill quota: %v", err)
+					}
+					break
+				}
+				blockers = append(blockers, cb)
+			}
+			if len(blockers) > int(limit) || len(blockers) <= available {
+				t.Fatalf("could not fill AIO quota: limit=%d accepted=%d", limit, len(blockers))
+			}
+			release(available)
+			count := 32
+			if available == 0 {
+				count = 1
+			}
+			futures := make([]Future, count)
+			for i := range futures {
+				buf := Aligned(Alignment)
+				buf[0], buf[len(buf)-1] = byte(i+1), 91
+				futures[i] = f.WriteAt(buf, int64(i)*Alignment)
+			}
+			if available == 0 {
+				select {
+				case result := <-futures[0].done:
+					t.Fatalf("request completed before quota released: %+v", result)
+				case <-time.After(100 * time.Millisecond):
+				}
+				release(len(blockers) - released)
+			}
+			for i, future := range futures {
+				select {
+				case result := <-future.done:
+					if result.Err != nil || result.N != Alignment {
+						t.Fatalf("write %d under pressure: %+v", i, result)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("worker did not reap and retry after EAGAIN")
+				}
+			}
+			release(len(blockers) - released)
+			if err := f.Sync(); err != nil {
+				t.Fatal(err)
+			}
+			for i := range futures {
+				buf := Aligned(Alignment)
+				if n, err := f.ReadAt(buf, int64(i)*Alignment).Wait(); err != nil || n != Alignment || buf[0] != byte(i+1) || buf[len(buf)-1] != 91 {
+					t.Fatalf("read %d after pressure: n=%d err=%v", i, n, err)
+				}
+			}
+		})
 	}
 }

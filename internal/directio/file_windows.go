@@ -12,9 +12,10 @@ import (
 )
 
 type windowsOperation struct {
-	ov  windows.Overlapped
-	pin runtime.Pinner
-	r   *request
+	ov        windows.Overlapped
+	pin       runtime.Pinner
+	r         *request
+	submitted uint32
 }
 
 type windowsFile struct {
@@ -134,11 +135,14 @@ func (f *windowsFile) runWorkers(depth, workers int, input <-chan *request) {
 		// Publish before issuing I/O; another thread can receive an immediate
 		// completion as soon as the system call starts.
 		f.pending[&op.ov] = op
+		// x/sys's race wrappers dereference the byte-count pointer even for
+		// OVERLAPPED I/O. Keep non-nil storage with the pinned operation; only
+		// the IOCP completion count is authoritative for the Future's result.
 		var err error
 		if r.write {
-			err = windows.WriteFile(h, r.buf, nil, &op.ov)
+			err = windows.WriteFile(h, r.buf, &op.submitted, &op.ov)
 		} else {
-			err = windows.ReadFile(h, r.buf, nil, &op.ov)
+			err = windows.ReadFile(h, r.buf, &op.submitted, &op.ov)
 		}
 		if err != nil && !errors.Is(err, windows.ERROR_IO_PENDING) {
 			delete(f.pending, &op.ov)

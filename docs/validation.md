@@ -2,6 +2,14 @@
 
 Executed on macOS / arm64, Apple M1 Pro, Go 1.25.0, with module language target Go 1.23. Validation commands use an isolated build cache, readonly modules and disabled VCS stamping. Dependency changes are recorded with each update.
 
+## Native I/O CI failures — 2026-12-03
+
+[CI run 47044510373](https://github.com/nyan233/sokv/actions/runs/47044510373) passed Ubuntu native tests and Linux arm64 compilation, but failed Windows with nil-pointer panics inside x/sys's race-enabled ReadFile/WriteFile wrappers and Darwin with submission EAGAIN in multi-worker I/O, concurrent writes and crash helpers. Windows now supplies a non-nil counter whose lifetime follows the pinned operation; completed lengths still come from IOCP. Darwin retains unqueued requests on EAGAIN and drains/retries instead of reporting transient quota pressure as a storage failure. No queue limits, durability barriers or CI tests were weakened.
+
+The new `TestDarwinAIOQueuePressure` fills the actual process AIO quota with unreaped EOF reads. Both zero-capacity and two-slot scenarios failed before the fix, including three repeated race runs; five repeated race runs passed after it. The test releases every blocker, verifies write completion and reads back the bytes. Existing rejected-submission, asynchronous completion-error and multi-worker drain/reopen coverage also passed. No sysctl or system file was modified.
+
+Local `go test -race -count=1 -timeout=5m ./...` passed (engine 14.585 s, direct I/O 1.267 s, SQL 4.239 s). The cgo-disabled research-tagged full suite passed (engine 8.808 s, direct I/O 0.498 s, SQL 1.966 s), as did research-tagged vet and Windows amd64 direct-I/O test cross-compilation. Windows native execution is covered by the repository's CI rather than the local Darwin machine. Original CI logs and cross-build artifacts remain in `/private/tmp/sokv-ci-debug-xvq6m_qs`.
+
 ## Binary SQL table storage — 2026-12-03
 
 Replaced JSON catalog/default/row encoding with SQL storage v2: versioned binary headers, schema-driven scalar fields, a NULL bitmap, fixed-width numeric values and length-prefixed raw TEXT/BLOB bytes. The row encoder computes the exact size before allocating. Decoded strings and BLOBs own their bytes. The existing namespace is retained to detect old JSON tables explicitly with `ErrStorageFormat`, including CREATE TABLE IF NOT EXISTS; there is no implicit migration. The KV v05 page/WAL format, transaction protocol and dependencies are unchanged.
