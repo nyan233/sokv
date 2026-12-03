@@ -31,7 +31,7 @@ func open(t testing.TB) (*sql.DB, *sokv.DB, sokv.Config) {
 	dir, err := os.MkdirTemp("", "sokv-sql-test-")
 	must(t, err)
 	t.Logf("artifacts: %s", dir)
-	cfg := sokv.Config{RootDir: dir, Name: "sql", BufferPoolPages: 64, IOWorkers: 2, QueueDepth: 32, GroupCommitDelay: time.Microsecond, FlushInterval: time.Hour, VacuumInterval: -1}
+	cfg := sokv.Config{RootDir: dir, Name: "sql", BufferPoolPages: 64, GroupCommitDelay: time.Microsecond, FlushInterval: time.Hour, VacuumInterval: -1}
 	kv, err := sokv.Open(cfg)
 	must(t, err)
 	db := sql.OpenDB(sokvsql.NewConnector(kv))
@@ -716,7 +716,7 @@ func TestOversizedParserLiteralsAbortTransaction(t *testing.T) {
 func TestSQLCrashRecovery(t *testing.T) {
 	const marker = "SOKV_SQL_CRASH_DIR"
 	config := func(dir string) sokv.Config {
-		return sokv.Config{RootDir: dir, Name: "recovery", BufferPoolPages: 32, QueueDepth: 32, FlushInterval: time.Hour, VacuumInterval: -1}
+		return sokv.Config{RootDir: dir, Name: "recovery", BufferPoolPages: 32, FlushInterval: time.Hour, VacuumInterval: -1}
 	}
 	if dir := os.Getenv(marker); dir != "" {
 		kv, err := sokv.Open(config(dir))

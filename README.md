@@ -55,7 +55,7 @@ func main() {
 
 只读事务使用 `db.Begin(ctx, true)`；范围读取使用 `tx.Scan(start, end)`。事务读取 Begin 时的快照和自己的修改。冲突通过错误返回，由调用方决定是否重试；并发策略、配置和泛型 API 见 [KV 使用指南](docs/kv-guide.md)。
 
-`sokv.Open` 打开的文件数据库默认共用 128 MiB 原始页缓存预算。需要独立资源或更大缓存时，用 `NewInstance` 创建实例，再通过 `instance.Open` 创建或打开文件数据库，见[实例配置示例](docs/kv-guide.md#实例与文件数据库)。
+`sokv.Open` 打开的文件数据库默认共用 128 MiB 原始页缓存预算和按 CPU 逻辑线程数配置的 I/O worker。需要独立资源或自定义容量时，用 `NewInstance` 创建实例，再通过 `instance.Open` 创建或打开文件数据库，见[实例配置示例](docs/kv-guide.md#实例与文件数据库)。
 
 项目仍在开发中，当前格式不兼容旧版本；已有数据库请先阅读[格式与兼容性](docs/storage-overview.md#文件格式与兼容性)。
 

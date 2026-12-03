@@ -62,16 +62,16 @@ func writeAligned(f *directio.File, b []byte, off int64) error {
 	return nil
 }
 
-func openWALFiles(path string, depth int, emptyData bool) (*walFiles, error) {
+func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFiles, error) {
 	s := new(walFiles)
 	var err error
-	s.control, err = directio.Open(path+".control", depth)
+	s.control, err = engine.Open(path + ".control")
 	if err != nil {
 		return nil, err
 	}
-	fail := func(e error) (*walFiles, error) { s.close(); return nil, e }
+	fail := func(e error) (*walFiles, error) { return nil, errors.Join(e, s.close()) }
 	for i, suffix := range []string{".wal", ".wal.alt"} {
-		s.banks[i], err = directio.Open(path+suffix, depth)
+		s.banks[i], err = engine.Open(path + suffix)
 		if err != nil {
 			return fail(err)
 		}

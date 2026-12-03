@@ -13,8 +13,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/nyan233/sokv/internal/directio"
 )
 
 var (
@@ -33,14 +31,7 @@ type Config struct {
 	// BufferPoolPages optionally caps this file within its instance's shared
 	// budget. Zero permits the full instance budget; no pages are reserved.
 	// Configure InstanceConfig.BufferPoolPages to change the total budget.
-	BufferPoolPages int
-	// IOWorkers controls data-file submission/completion workers (default 4).
-	// WAL banks and the control file each retain one worker.
-	IOWorkers int
-	// QueueDepth is the requested maximum in-flight I/O per worker (default 256),
-	// including the single workers for WAL banks and the control file.
-	// The Darwin backend caps each native window at 16.
-	QueueDepth       int
+	BufferPoolPages  int
 	GroupCommitDelay time.Duration
 	FlushInterval    time.Duration
 	// VacuumInterval defaults to one minute; a negative value disables automatic reclamation.
@@ -63,6 +54,9 @@ type checkpoint struct {
 }
 
 type DB struct {
+	// Keep the immutable lookup pointers ahead of config and contended state.
+	tree     *blinkTree
+	pool     *bufferPool
 	instance *Instance
 	path     string
 	config   Config
@@ -70,8 +64,6 @@ type DB struct {
 	walFiles *walFiles
 	// vacuumHook is a crash-test seam, set only before admitting maintenance.
 	vacuumHook    func(string)
-	pool          *bufferPool
-	tree          *blinkTree
 	locks         *lockManager
 	checkpointMu  sync.RWMutex
 	maintenanceMu sync.Mutex
@@ -93,25 +85,7 @@ type DB struct {
 // Open creates or opens a file database through DefaultInstance.
 func Open(config Config) (*DB, error) { return DefaultInstance().Open(config) }
 
-func openDatabase(config Config, cache *pageCache) (db *DB, err error) {
-	if config.RootDir == "" {
-		config.RootDir = "."
-	}
-	if config.Name == "" {
-		config.Name = "sokv"
-	}
-	if filepath.Base(config.Name) != config.Name || config.Name == "." || config.Name == ".." {
-		return nil, errors.New("invalid database name")
-	}
-	if config.QueueDepth == 0 {
-		config.QueueDepth = directio.DefaultQueueDepth
-	}
-	if config.IOWorkers == 0 {
-		config.IOWorkers = directio.DefaultWorkers
-	}
-	if err := (directio.Options{Workers: config.IOWorkers, QueueDepth: config.QueueDepth}).Validate(); err != nil {
-		return nil, err
-	}
+func openDatabase(config Config, instance *Instance) (db *DB, err error) {
 	if config.GroupCommitDelay == 0 {
 		config.GroupCommitDelay = 200 * time.Microsecond
 	}
@@ -133,7 +107,11 @@ func openDatabase(config Config, cache *pageCache) (db *DB, err error) {
 	if err = os.MkdirAll(config.RootDir, 0700); err != nil {
 		return nil, err
 	}
-	data, err := directio.OpenWithOptions(filepath.Join(config.RootDir, config.Name+".data"), directio.Options{Workers: config.IOWorkers, QueueDepth: config.QueueDepth})
+	engine, err := instance.openIOEngine()
+	if err != nil {
+		return nil, err
+	}
+	data, err := engine.Open(filepath.Join(config.RootDir, config.Name+".data"))
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +120,7 @@ func openDatabase(config Config, cache *pageCache) (db *DB, err error) {
 		data.Close()
 		return nil, err
 	}
-	files, err := openWALFiles(filepath.Join(config.RootDir, config.Name), config.QueueDepth, size == 0)
+	files, err := openWALFiles(engine, filepath.Join(config.RootDir, config.Name), size == 0)
 	if err != nil {
 		data.Close()
 		return nil, err
@@ -154,7 +132,7 @@ func openDatabase(config Config, cache *pageCache) (db *DB, err error) {
 		return nil, err
 	}
 	db = &DB{config: config, wal: w, walFiles: files, locks: newLockManager(), states: make(map[uint64]txState), stop: make(chan struct{}), stopped: make(chan struct{})}
-	db.pool = newBufferPool(data, w, config.BufferPoolPages, cache)
+	db.pool = newBufferPool(data, w, config.BufferPoolPages, instance.cache)
 	db.tree = &blinkTree{pool: db.pool, compare: bytes.Compare}
 	if err = db.recover(); err == nil {
 		err = files.reclaimInactive()

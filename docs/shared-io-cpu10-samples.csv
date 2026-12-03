@@ -1,0 +1,13 @@
+round,case,benchmark,iterations,ns/op,MB/s,IOPS,native-workers,p95-us/op,p99-us/op,p99-us/foreground-read,B/op,allocs/op
+1,mixed-4,BenchmarkSharedNativeIO/files=4/workers=4-10,16384,4660,1758.09,,,,,1203,,
+1,mixed-auto,BenchmarkSharedNativeIO/files=4/workers=auto-10,16384,5624,1456.57,,,,,1996,,
+1,uniform-4,BenchmarkSharedMultiFileRead/uniform/shared_4-10,32768,8753,935.88,114243,4.000,879.3,1019,,328,4
+1,uniform-auto,BenchmarkSharedMultiFileRead/uniform/shared_auto-10,32768,10205,802.71,97987,10.00,1374,2146,,329,4
+2,mixed-4,BenchmarkSharedNativeIO/files=4/workers=4-10,16384,4477,1829.95,,,,,1273,,
+2,mixed-auto,BenchmarkSharedNativeIO/files=4/workers=auto-10,16384,5436,1507.07,,,,,2314,,
+2,uniform-4,BenchmarkSharedMultiFileRead/uniform/shared_4-10,32768,8602,952.36,116255,4.000,844.7,932.5,,328,4
+2,uniform-auto,BenchmarkSharedMultiFileRead/uniform/shared_auto-10,32768,11262,727.39,88792,10.00,2033,2639,,329,4
+3,mixed-4,BenchmarkSharedNativeIO/files=4/workers=4-10,16384,4432,1848.47,,,,,1115,,
+3,mixed-auto,BenchmarkSharedNativeIO/files=4/workers=auto-10,16384,5577,1468.91,,,,,2505,,
+3,uniform-4,BenchmarkSharedMultiFileRead/uniform/shared_4-10,32768,8865,924.04,112798,4.000,875.8,965.6,,328,4
+3,uniform-auto,BenchmarkSharedMultiFileRead/uniform/shared_auto-10,32768,51978,157.61,19239,10.00,4435,6943,,329,4

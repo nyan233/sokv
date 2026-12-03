@@ -58,12 +58,12 @@ func darwinTestFile(t *testing.T) *File {
 
 func TestDarwinAIOReapAfterGC(t *testing.T) {
 	f := darwinTestFile(t)
-	backend := f.b.(*darwinFile)
+	handle := f.handle.(*darwinFile)
 	buf := Aligned(Alignment)
 	for i := range buf {
 		buf[i] = byte(i % 251)
 	}
-	cb := &darwinAIOCB{fd: int32(backend.file.Fd()), offset: 3 * Alignment, buf: &buf[0], nbytes: uint64(len(buf))}
+	cb := &darwinAIOCB{fd: int32(handle.file.Fd()), offset: 3 * Alignment, buf: &buf[0], nbytes: uint64(len(buf))}
 	var pin runtime.Pinner
 	pin.Pin(cb)
 	pin.Pin(cb.buf)
@@ -74,7 +74,7 @@ func TestDarwinAIOReapAfterGC(t *testing.T) {
 	// Keep the request registered across GC, even if the I/O has already
 	// finished. Its identity must stay stable until aio_return removes it.
 	runtime.GC()
-	index, status := backend.ready([]*darwinAIOCB{nil, cb, nil})
+	index, status := awaitDarwinReady(t, []*darwinAIOCB{nil, cb, nil})
 	n, err := darwinAIOReturn(cb)
 	if err == syscall.EINPROGRESS {
 		t.Fatal("ready returned a request still owned by the kernel")
@@ -95,6 +95,54 @@ func TestDarwinAIOReapAfterGC(t *testing.T) {
 	}
 	if n, err := f.ReadAt(got, 4*Alignment).Wait(); err != nil || n != 0 {
 		t.Fatalf("EOF: n=%d err=%v", n, err)
+	}
+}
+
+func awaitDarwinReady(t *testing.T, cbs []*darwinAIOCB) (int, syscall.Errno) {
+	t.Helper()
+	timeout := unix.NsecToTimespec(int64(5 * time.Second))
+	for {
+		err := darwinAIOSuspend(cbs, &timeout)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != 0 {
+			t.Fatal(err)
+		}
+		break
+	}
+	return darwinReady(cbs, 0)
+}
+
+func TestDarwinReadyRotatesCompletedSlots(t *testing.T) {
+	f := darwinTestFile(t)
+	fd := int32(f.handle.(*darwinFile).file.Fd())
+	var cbs [3]*darwinAIOCB
+	for _, index := range []int{0, 1} {
+		buf := Aligned(Alignment)
+		cb := &darwinAIOCB{fd: fd, buf: &buf[0], nbytes: uint64(len(buf))}
+		var pin runtime.Pinner
+		pin.Pin(cb)
+		pin.Pin(cb.buf)
+		if err := darwinAIOSubmit(cb, false); err != 0 {
+			pin.Unpin()
+			t.Fatal(err)
+		}
+		defer func() {
+			awaitDarwinReady(t, []*darwinAIOCB{cb})
+			if _, err := darwinAIOReturn(cb); err != 0 {
+				t.Error(err)
+			}
+			pin.Unpin()
+		}()
+		awaitDarwinReady(t, []*darwinAIOCB{cb})
+		cbs[index] = cb
+	}
+	if index, status := darwinReady(cbs[:], 1); index != 1 || status != 0 {
+		t.Fatalf("scan from slot 1: index=%d status=%v", index, status)
+	}
+	if index, status := darwinReady(cbs[:], 2); index != 0 || status != 0 {
+		t.Fatalf("scan wrapping to slot 0: index=%d status=%v", index, status)
 	}
 }
 
@@ -162,7 +210,7 @@ func TestDarwinAIOQueuePressure(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			backend := f.b.(*darwinFile)
+			handle := f.handle.(*darwinFile)
 			limit, err := unix.SysctlUint32("kern.aioprocmax")
 			if err != nil {
 				t.Fatal(err)
@@ -175,7 +223,7 @@ func TestDarwinAIOQueuePressure(t *testing.T) {
 			release := func(count int) {
 				for range count {
 					cb := blockers[released]
-					backend.ready([]*darwinAIOCB{cb})
+					awaitDarwinReady(t, []*darwinAIOCB{cb})
 					if _, err := darwinAIOReturn(cb); err != 0 {
 						t.Errorf("release quota: %v", err)
 					}
@@ -186,7 +234,7 @@ func TestDarwinAIOQueuePressure(t *testing.T) {
 			t.Cleanup(func() { release(len(blockers) - released) })
 			for i := range pins {
 				buf := Aligned(Alignment)
-				cb := &darwinAIOCB{fd: int32(backend.file.Fd()), buf: &buf[0], nbytes: Alignment}
+				cb := &darwinAIOCB{fd: int32(handle.file.Fd()), buf: &buf[0], nbytes: Alignment}
 				pins[i].Pin(cb)
 				pins[i].Pin(cb.buf)
 				err := darwinAIOSubmit(cb, false)

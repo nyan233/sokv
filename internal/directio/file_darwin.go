@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -55,25 +56,30 @@ func darwinAIOReturn(cb *darwinAIOCB) (int, syscall.Errno) {
 	n, _, err := syscall.Syscall(syscall.SYS_AIO_RETURN, uintptr(unsafe.Pointer(cb)), 0, 0)
 	return int(n), err
 }
-func darwinAIOSuspend(cbs []*darwinAIOCB) syscall.Errno {
+func darwinAIOSuspend(cbs []*darwinAIOCB, timeout *unix.Timespec) syscall.Errno {
 	// Syscall, rather than RawSyscall, lets the Go scheduler reclaim the execution
 	// slot while blocked. The kernel only copies this list during the call.
-	_, _, err := syscall.Syscall(syscall.SYS_AIO_SUSPEND, uintptr(unsafe.Pointer(&cbs[0])), uintptr(len(cbs)), 0)
+	_, _, err := syscall.Syscall(syscall.SYS_AIO_SUSPEND, uintptr(unsafe.Pointer(&cbs[0])), uintptr(len(cbs)), uintptr(unsafe.Pointer(timeout)))
 	runtime.KeepAlive(cbs)
 	return err
 }
 
 type darwinFile struct {
-	file   *os.File
-	failed error // owned by this worker; outstanding AIO is drained before exit
+	file *os.File
 }
 
-func openBackend(path string, depth, workers int) (backend, error) {
+type darwinEngine struct{ opts Options }
+
+func newNativeEngine(opts Options) (nativeEngine, error) {
+	return &darwinEngine{opts: opts}, nil
+}
+
+func (e *darwinEngine) openFile(path string) (fileHandle, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
 		return nil, err
 	}
-	fail := func(e error) (backend, error) { f.Close(); return nil, e }
+	fail := func(err error) (fileHandle, error) { return nil, errors.Join(err, f.Close()) }
 	if err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return fail(fmt.Errorf("database file already in use: %w", err))
 	}
@@ -82,18 +88,21 @@ func openBackend(path string, depth, workers int) (backend, error) {
 	}
 	return &darwinFile{file: f}, nil
 }
-func (f *darwinFile) runWorkers(depth, workers int, input <-chan *request) {
-	queues := make([]nativeQueue, workers)
-	for i := range queues {
-		queues[i] = &darwinFile{file: f.file}
+func (e *darwinEngine) run(s *scheduler) {
+	var workers sync.WaitGroup
+	workers.Add(e.opts.Workers)
+	for range e.opts.Workers {
+		go func() {
+			defer workers.Done()
+			runDarwinQueue(e.opts.QueueDepth, s)
+		}()
 	}
-	runQueues(queues, depth, input)
+	workers.Wait()
 }
-func (f *darwinFile) run(depth int, next func() *request) {
-	if f.failed != nil {
-		failRequests(next, f.failed)
-		return
-	}
+
+func (*darwinEngine) close() error { return nil }
+
+func runDarwinQueue(depth int, s *scheduler) {
 	// Darwin has a low per-process AIO limit. Keep a bounded native window,
 	// and refill after any completion rather than waiting in submission order.
 	depth = min(depth, 16)
@@ -101,22 +110,32 @@ func (f *darwinFile) run(depth int, next func() *request) {
 	pins := make([]runtime.Pinner, depth)
 	cbs := make([]*darwinAIOCB, depth)
 	remaining := 0
+	scan := 0
 	var retry *request
+	var failed error
+	suspendTimeout := unix.NsecToTimespec(int64(time.Millisecond))
 	for {
+		if retry != nil {
+			if err := s.failure(); err != nil {
+				retry.complete(Result{Err: err})
+				retry = nil
+			}
+		}
 	fill:
 		for i := range reqs {
-			if reqs[i] != nil || f.failed != nil {
+			if reqs[i] != nil || failed != nil {
 				continue
 			}
 			for {
 				r := retry
 				if r == nil {
-					r = next()
+					r = s.next(remaining == 0)
 				}
 				retry = nil
 				if r == nil {
-					break
+					break fill
 				}
+				f := r.owner.handle.(*darwinFile)
 				cb := &darwinAIOCB{fd: int32(f.file.Fd()), offset: r.off, buf: &r.buf[0], nbytes: uint64(len(r.buf))}
 				pins[i].Pin(cb)
 				pins[i].Pin(cb.buf)
@@ -140,26 +159,38 @@ func (f *darwinFile) run(depth int, next func() *request) {
 		}
 		if remaining == 0 {
 			if retry != nil {
-				if f.failed == nil {
-					// Another worker/process owns the quota; there is no
-					// local completion to wait on. Avoid a busy retry loop.
-					time.Sleep(time.Millisecond)
-					continue
-				}
-				retry.complete(Result{Err: f.failed})
-			}
-			if f.failed != nil {
-				failRequests(next, f.failed)
+				// Another worker/process owns the quota; there is no
+				// local completion to wait on. Avoid a busy retry loop.
+				time.Sleep(time.Millisecond)
+				continue
 			}
 			return
 		}
-		i, status := f.ready(cbs)
+		i, status := darwinReady(cbs, scan)
+		if i == -1 {
+			if failed != nil {
+				// A failed wait does not return ownership of submitted I/O.
+				time.Sleep(time.Millisecond)
+				continue
+			}
+			var timeout *unix.Timespec
+			if remaining < depth {
+				// AIO can only wake for the submitted operations in cbs.
+				// Recheck the pending queue periodically if there is space.
+				timeout = &suspendTimeout
+			}
+			if err := darwinAIOSuspend(cbs, timeout); err != 0 && err != syscall.EINTR && err != syscall.EAGAIN {
+				failed = fmt.Errorf("aio_suspend: %w", err)
+				s.fail(failed)
+			}
+			continue
+		}
 		n, err := darwinAIOReturn(cbs[i])
 		if err == syscall.EINPROGRESS {
 			continue // The kernel still owns the request and its buffer.
 		}
 		pins[i].Unpin()
-		result := Result{N: n, Err: f.failed}
+		result := Result{N: n, Err: failed}
 		if status != 0 {
 			result.Err = errors.Join(result.Err, status)
 		}
@@ -172,28 +203,23 @@ func (f *darwinFile) run(depth int, next func() *request) {
 		reqs[i].complete(result)
 		reqs[i], cbs[i] = nil, nil
 		remaining--
+		// The refill may immediately reuse this slot. Continue past it so a
+		// stream of quick operations cannot delay ready requests in later slots.
+		scan = (i + 1) % depth
 	}
 }
 
-func (f *darwinFile) ready(cbs []*darwinAIOCB) (int, syscall.Errno) {
-	for {
-		for i, cb := range cbs {
-			if cb != nil {
-				if status := darwinAIOError(cb); status != syscall.EINPROGRESS {
-					return i, status
-				}
+func darwinReady(cbs []*darwinAIOCB, start int) (int, syscall.Errno) {
+	for step := range len(cbs) {
+		i := (start + step) % len(cbs)
+		cb := cbs[i]
+		if cb != nil {
+			if status := darwinAIOError(cb); status != syscall.EINPROGRESS {
+				return i, status
 			}
 		}
-		if f.failed != nil {
-			// A failed wait does not return buffer ownership. Stop accepting new
-			// work, but poll/drain accepted requests before releasing their pins.
-			time.Sleep(time.Millisecond)
-			continue
-		}
-		if err := darwinAIOSuspend(cbs); err != 0 && err != syscall.EINTR {
-			f.failed = fmt.Errorf("aio_suspend: %w", err)
-		}
 	}
+	return -1, 0
 }
 func (f *darwinFile) sync() error {
 	_, err := unix.FcntlInt(f.file.Fd(), unix.F_FULLFSYNC, 0)

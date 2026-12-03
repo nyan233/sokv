@@ -28,7 +28,7 @@ func artifactDir(t testing.TB) string {
 	return p
 }
 func testConfig(dir string) Config {
-	return Config{RootDir: dir, Name: "db", BufferPoolPages: 64, QueueDepth: 32, GroupCommitDelay: time.Microsecond, FlushInterval: time.Hour, VacuumInterval: -1}
+	return Config{RootDir: dir, Name: "db", BufferPoolPages: 64, GroupCommitDelay: time.Microsecond, FlushInterval: time.Hour, VacuumInterval: -1}
 }
 func openTest(t testing.TB, c Config) *DB {
 	t.Helper()
@@ -37,6 +37,13 @@ func openTest(t testing.TB, c Config) *DB {
 		t.Fatal(e)
 	}
 	return db
+}
+func fixtureIOEngine(t testing.TB) *directio.Engine {
+	t.Helper()
+	engine, err := directio.NewEngine(directio.Options{Workers: 1, QueueDepth: 32})
+	must(t, err)
+	t.Cleanup(func() { must(t, engine.Close()) })
+	return engine
 }
 func beginTest(t testing.TB, db *DB, ro bool) *Transaction {
 	t.Helper()
@@ -351,7 +358,7 @@ func TestRecoverInterruptedBLinkSplit(t *testing.T) {
 	for _, cut := range cuts {
 		t.Run(fmt.Sprint(cut), func(t *testing.T) {
 			c := testConfig(artifactDir(t))
-			files, e := openWALFiles(filepath.Join(c.RootDir, "db"), 32, true)
+			files, e := openWALFiles(fixtureIOEngine(t), filepath.Join(c.RootDir, "db"), true)
 			must(t, e)
 			f := files.banks[0]
 			off := int64(walBankHeaderSize)
@@ -632,9 +639,9 @@ func TestVariableKeySizesAndRollbackAfterSplit(t *testing.T) {
 
 func TestRecoverInterruptedInitialization(t *testing.T) {
 	c := testConfig(artifactDir(t))
-	files, e := openWALFiles(filepath.Join(c.RootDir, "db"), 32, true)
-	f := files.banks[0]
+	files, e := openWALFiles(fixtureIOEngine(t), filepath.Join(c.RootDir, "db"), true)
 	must(t, e)
+	f := files.banks[0]
 	page, e := encodePage(&diskPage{kind: pageLeaf, id: 1, lsn: 1})
 	must(t, e)
 	b := encodeLog(logRecord{Kind: logSystem, LSN: 1, Page: 1, Data: page})

@@ -201,7 +201,8 @@ func TestDeltaDirtyEpochAndConcurrentFlush(t *testing.T) {
 // missing, torn, or at arbitrary durable LSNs. Files are retained for inspection.
 func writeDeltaFixture(t testing.TB, c Config, records []logRecord, pages map[uint64][]byte) {
 	t.Helper()
-	files, err := openWALFiles(filepath.Join(c.RootDir, c.Name), c.QueueDepth, true)
+	engine := fixtureIOEngine(t)
+	files, err := openWALFiles(engine, filepath.Join(c.RootDir, c.Name), true)
 	must(t, err)
 	w, err := openWAL(files.banks[0], files.anchor, 0)
 	must(t, err)
@@ -214,7 +215,7 @@ func writeDeltaFixture(t testing.TB, c Config, records []logRecord, pages map[ui
 	}
 	must(t, w.close())
 	must(t, files.close())
-	f, err := directio.Open(filepath.Join(c.RootDir, c.Name+".data"), c.QueueDepth)
+	f, err := engine.Open(filepath.Join(c.RootDir, c.Name+".data"))
 	must(t, err)
 	for id, image := range pages {
 		b := directio.Aligned(PageSize)

@@ -49,8 +49,7 @@ func researchSeed(b *testing.B) (*DB, [][]byte) {
 	b.Helper()
 	c := testConfig(artifactDir(b))
 	c.BufferPoolPages = 2048
-	c.QueueDepth = 128
-	db := openTest(b, c)
+	db := openIOBenchDB(b, c, ioBenchOptions{depth: 128})
 	b.Cleanup(func() { must(b, db.Close()) })
 	keys := make([][]byte, 1024)
 	tx := beginTest(b, db, false)

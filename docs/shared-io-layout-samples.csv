@@ -1,0 +1,16 @@
+round,revision,benchmark,iterations,ns/op,miss/op,B/op,allocs/op
+1,baseline,BenchmarkResearchResidentGet-8,3216481,371.6,0,112,1
+1,candidate-layout,BenchmarkResearchResidentGet-8,3279349,374.1,0,112,1
+1,candidate,BenchmarkResearchResidentGet-8,3112076,390.0,0,112,1
+2,baseline,BenchmarkResearchResidentGet-8,3295107,372.5,0,112,1
+2,candidate-layout,BenchmarkResearchResidentGet-8,3272944,370.2,0,112,1
+2,candidate,BenchmarkResearchResidentGet-8,3045768,396.4,0,112,1
+3,baseline,BenchmarkResearchResidentGet-8,3276380,366.3,0,112,1
+3,candidate-layout,BenchmarkResearchResidentGet-8,3262876,368.9,0,112,1
+3,candidate,BenchmarkResearchResidentGet-8,3097194,390.0,0,112,1
+4,baseline,BenchmarkResearchResidentGet-8,3267072,366.0,0,112,1
+4,candidate-layout,BenchmarkResearchResidentGet-8,3236149,380.1,0,112,1
+4,candidate,BenchmarkResearchResidentGet-8,2923491,397.8,0,112,1
+5,baseline,BenchmarkResearchResidentGet-8,3286257,363.9,0,112,1
+5,candidate-layout,BenchmarkResearchResidentGet-8,3214207,377.1,0,112,1
+5,candidate,BenchmarkResearchResidentGet-8,3034069,399.1,0,112,1

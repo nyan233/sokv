@@ -17,8 +17,6 @@ func main() {
     db, err := sokv.Open(sokv.Config{
         RootDir: "dbset",
         Name: "example",
-        IOWorkers: 4,       // 数据文件的原生 I/O worker 数，默认 4
-        QueueDepth: 256,    // 每 worker 的请求深度，默认 256；macOS 原生窗口上限 16
     })
     if err != nil { panic(err) }
     defer db.Close()
@@ -46,6 +44,8 @@ func main() {
 ```go
 instance, err := sokv.NewInstance(sokv.InstanceConfig{
     BufferPoolPages: 131072, // 整个实例共用 1 GiB 原始页容量
+    IOWorkers: 0,           // 自动使用 runtime.NumCPU() 个 worker
+    QueueDepth: 256,        // 每 worker 的请求深度；macOS 原生窗口上限 16
 })
 if err != nil { panic(err) }
 defer instance.Close() // 关闭实例下的所有文件 DB，等待已有事务结束
@@ -66,14 +66,20 @@ defer events.Close()
 | --- | --- |
 | `InstanceConfig.BufferPoolPages` | 实例总页数，0 为 16,384，最小 16；可以配置更大的服务器预算 |
 | `Config.BufferPoolPages` | 可选的单文件使用上限，0 允许使用整个实例预算；非零必须在 16～实例总页数之间，不预留容量 |
+| `InstanceConfig.IOWorkers` | 整个实例的原生 I/O worker 数；0 使用 `runtime.NumCPU()`，也可手动指定 |
+| `InstanceConfig.QueueDepth` | 每 worker 的请求深度，0 为 256，显式范围 1～1024；macOS 原生窗口最多 16 |
 
 **配置迁移：**原先通过 `Config.BufferPoolPages` 设置大于 16,384 的容量，现在需要先创建预算足够大的 `Instance`。不要把每个文件的上限相加当作实际分配量；所有文件的驻留页数之和受实例总预算约束。
 
-`Instance.Stats()` 返回总容量、驻留页数、脏页数、已打开文件数以及当前挂载文件的命中、缺页和淘汰统计。`DB.Stats()` 继续观察单文件；其中 `BufferCapacity` 是该文件允许使用的上限。实例计数器汇总当前挂载文件，关闭文件后不保留其累计计数。
+`IOWorkers` 和 `QueueDepth` 已从文件 `Config` 移到 `InstanceConfig`，原有设置需要迁移到创建实例的位置。这些配置作用于实例下所有数据库的数据文件、两个 WAL bank 和控制文件，打开更多数据库不会另建一组 worker。WAL 编码和 group commit 协调器仍按数据库独立。
 
-共享资源包括缓存预算、CLOCK 淘汰、跨文件刷脏压力调度和统计。每个文件的 WAL、事务/锁、恢复状态、I/O 队列和刷脏执行器仍独立；事务只能操作其所属文件 DB。SQL 连接和表通过所用的文件 DB 参与实例缓存。泛型入口可使用 `NewBTreeDiskWithInstance(instance, config, keyCodec, valueCodec)`，原来的 `NewBTreeDisk` 使用默认实例。
+`Instance.Stats()` 返回总容量、驻留页数、脏页数、已打开文件数、最终 `IOWorkers` / `QueueDepth` 配置，以及当前挂载文件的命中、缺页和淘汰统计。I/O 配置不表示实际设备队列深度；原生资源在首次打开文件时才初始化。`DB.Stats()` 继续观察单文件；其中 `BufferCapacity` 是该文件允许使用的上限。实例计数器汇总当前挂载文件，关闭文件后不保留其累计计数。
+
+共享资源包括缓存预算、CLOCK 淘汰、跨文件刷脏压力调度、原生 I/O worker/队列和统计。每个文件的句柄与持久化屏障保持独立；每个数据库的 WAL、事务/锁、恢复状态和刷脏执行器仍独立。事务只能操作其所属文件 DB。SQL 连接和表通过所用的文件 DB 参与实例缓存。泛型入口可使用 `NewBTreeDiskWithInstance(instance, config, keyCodec, valueCodec)`，原来的 `NewBTreeDisk` 使用默认实例。
 
 `DB.Close()` 只关闭该文件并归还缓存容量；`Instance.Close()` 拒绝新文件和新事务，等待已有事务结束，再关闭全部文件。先关闭 SQL 连接池，并提交或关闭全部事务。`DefaultInstance().Close()` 永久关闭进程默认实例，独立生命周期应使用 `NewInstance`。
+
+原生 I/O 初始化失败会由 `Open` 返回，清理局部资源后允许再次尝试；运行期间 ring、完成等待或 IOCP 的基础设施故障会使共享引擎停止接受 I/O。这种情况下应关闭受影响的实例，再用新实例打开文件恢复；库不自动重放事务或替换故障引擎。单次读写错误仍通过对应请求返回。
 
 页容量不是进程 RSS 上限：解码视图、每个文件的 WAL 缓冲、事务状态及 I/O 请求等另外占用内存。在多个文件同时占满缓存、分配新页且没有可回收页时，操作可能返回 `ErrBufferFull`；调用方应结束当前事务，再决定是否重试。
 
@@ -121,7 +127,9 @@ return tx.Commit()
 - 自动回收默认每分钟执行，当前 WAL 达到 64 MiB 时也会触发检查。`Config.VacuumInterval` 可调整周期，设为负数禁用自动回收；`Config.MaxWALBytes` 可调整阈值。阈值是触发条件，活跃写事务可能使 WAL 超过它。
 - `DB.Stats()` 包含 `FreePages`、`WALBytes`、`WALGeneration`、`FirstLSN` 和 `LastLSN`；`LogRecords` 是当前保留的日志条数；`DirtyPages`、`DemandFlushes`、`DirtyEvictionWaits` 可观察清洁页储备和刷脏压力。后两项分别计刷脏唤醒执行次数、缺页等待事件，均不是物理 Sync 次数。
 
-`IOWorkers` 可设为 1～64，`QueueDepth` 可设为 1～1024；设为 0 使用默认值。这些值控制应用侧 worker 和队列窗口，不配置内核后台线程数，也不保证映射到相同数量的 NVMe 硬件队列。队列满时提交会等待。
+`InstanceConfig.IOWorkers` 的显式范围为 1～`max(64, runtime.NumCPU())`，0 自动选择逻辑 CPU 数，不受 `GOMAXPROCS` 配置影响；不是动态 CPU 配额控制器。`QueueDepth` 的显式范围为 1～1024，0 为 256。这些值控制应用侧 worker 和队列窗口，不配置内核后台线程数，也不保证映射到相同数量的 NVMe 硬件队列。默认值不保证适合所有设备，可通过独立实例手动调整。
+
+Linux/Windows 的实例原生在途预算为 workers × depth，macOS 为 workers × min(depth, 16)，软件排队的请求另计。共享调度区分常规请求和批量刷脏，在类内轮转服务文件。队列满时提交等待；一个文件的 Sync/Truncate/Close 只约束该文件已接收的请求，其他文件可继续 I/O。共享设备带宽与原生队列仍可能使文件间相互影响。
 
 缓存总量由 `InstanceConfig.BufferPoolPages` 控制，具体配置见[实例与文件数据库](#实例与文件数据库)。旧配置项 `MaxPageCacheSize`、`MaxFreeListPageCacheSize` 已移除。
 
@@ -140,7 +148,7 @@ CGO_ENABLED=0 go test -tags research -count=1 -timeout 5m ./...
 
 go-ycsb 的 sokv / bbolt / Badger / Pebble 独立测试模块见 [benchmarks/ycsb](../benchmarks/ycsb/README.md)，实测结果见 [docs/ycsb-kv-results.md](ycsb-kv-results.md)。
 
-多 worker 的配置、跨队列屏障与新旧版本对照见 [docs/io-workers-results.md](io-workers-results.md)。
+实例共享 I/O、CPU 自动配置、跨文件屏障和性能限制见[共享 I/O 验证与性能](shared-io-results.md)。早期按文件配置多 worker 的实验保留在[历史 I/O 对照](io-workers-results.md)。
 
 实例共享缓存的容量利用、单文件读写和四文件并发写对比见[共享缓存验证与性能](instance-results.md)。
 

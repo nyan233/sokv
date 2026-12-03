@@ -81,11 +81,14 @@ func storageBenchDB(b *testing.B) (*stdsql.DB, *sokv.DB, string) {
 	dir, err := os.MkdirTemp(os.Getenv("SOKV_SQL_BENCH_ROOT"), "sql-storage-")
 	benchMust(b, err)
 	b.Logf("retained fixture: %s", dir)
-	kv, err := sokv.Open(sokv.Config{RootDir: dir, Name: "bench", BufferPoolPages: 4096, IOWorkers: 4, QueueDepth: 256, GroupCommitDelay: 200 * time.Microsecond, FlushInterval: time.Hour, VacuumInterval: -1, MaxWALBytes: 1 << 60})
+	instance, err := sokv.NewInstance(sokv.InstanceConfig{BufferPoolPages: 4096, IOWorkers: 4, QueueDepth: 256})
+	benchMust(b, err)
+	b.Cleanup(func() { benchMust(b, instance.Close()) })
+	kv, err := instance.Open(sokv.Config{RootDir: dir, Name: "bench", GroupCommitDelay: 200 * time.Microsecond, FlushInterval: time.Hour, VacuumInterval: -1, MaxWALBytes: 1 << 60})
 	benchMust(b, err)
 	db := stdsql.OpenDB(NewConnector(kv))
 	db.SetMaxOpenConns(runtime.GOMAXPROCS(0))
-	b.Cleanup(func() { benchMust(b, db.Close()); benchMust(b, kv.Close()) })
+	b.Cleanup(func() { benchMust(b, db.Close()) })
 	return db, kv, dir
 }
 func storageBenchCreate(b *testing.B, db *stdsql.DB, table string) *stdsql.Stmt {

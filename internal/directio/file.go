@@ -4,7 +4,9 @@ package directio
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"runtime"
 	"sync"
 	"unsafe"
 )
@@ -27,43 +29,43 @@ type request struct {
 	off   int64
 	done  chan Result
 	owner *File
-}
-type backend interface {
-	runWorkers(depth, workers int, queue <-chan *request)
-	sync() error
-	size() (int64, error)
-	truncate(int64) error
-	close() error
+	class requestClass
+	next  *request
 }
 
 const DefaultQueueDepth = 256
-const DefaultWorkers = 4
 
-// Options controls native queue concurrency, not the number of kernel I/O threads.
-// QueueDepth is per worker; the common admission queue holds Workers*QueueDepth.
+func DefaultWorkers() int { return runtime.NumCPU() }
+
+// Options controls native queue concurrency and the shared admission budget.
+// QueueDepth is per worker. The admission queue holds Workers*QueueDepth
+// pending requests, with a minimum of two so both request classes can fit.
 type Options struct{ QueueDepth, Workers int }
 
 func (o Options) Validate() error {
 	if o.QueueDepth < 1 || o.QueueDepth > 1024 {
 		return errors.New("queue depth must be in [1,1024]")
 	}
-	if o.Workers < 1 || o.Workers > 64 {
-		return errors.New("I/O workers must be in [1,64]")
+	if limit := max(64, DefaultWorkers()); o.Workers < 1 || o.Workers > limit {
+		return fmt.Errorf("I/O workers must be in [1,%d]", limit)
 	}
 	return nil
 }
 
-// File owns a bounded admission queue and multiple native I/O workers.
-// Sync/Truncate fence all workers; Close drains accepted I/O without adding a
-// durability barrier. Linux/Windows writes themselves use synchronous durability.
+// File shares an Engine with other files and fences its own accepted requests.
+// Close drains accepted I/O without adding a durability barrier.
+// Linux/Windows writes themselves use synchronous durability.
 type File struct {
-	mu       sync.RWMutex
-	closed   bool
-	queue    chan *request
-	stopped  chan struct{}
-	b        backend
-	closeErr error
-	pending  sync.WaitGroup
+	mu         sync.RWMutex
+	closed     bool
+	closing    chan struct{}
+	engine     *Engine
+	handle     fileHandle
+	ownsEngine bool
+	closeOnce  sync.Once
+	closeErr   error
+	pending    sync.WaitGroup
+	queues     [requestClasses]fileQueue // guarded by the engine scheduler's mutex
 }
 
 func Aligned(size int) []byte {
@@ -84,25 +86,14 @@ func Open(path string, depth int) (*File, error) {
 }
 
 func OpenWithOptions(path string, opts Options) (*File, error) {
-	if opts.QueueDepth == 0 {
-		opts.QueueDepth = DefaultQueueDepth
-	}
-	if opts.Workers == 0 {
-		opts.Workers = DefaultWorkers
-	}
-	if err := opts.Validate(); err != nil {
-		return nil, err
-	}
-	b, err := openBackend(path, opts.QueueDepth, opts.Workers)
+	e, err := NewEngine(opts)
 	if err != nil {
 		return nil, err
 	}
-	f := &File{b: b, queue: make(chan *request, opts.QueueDepth*opts.Workers), stopped: make(chan struct{})}
-	go func() {
-		defer close(f.stopped)
-		b.runWorkers(opts.QueueDepth, opts.Workers, f.queue)
-		f.closeErr = b.close()
-	}()
+	f, err := e.open(path, true)
+	if err != nil {
+		return nil, errors.Join(err, e.Close())
+	}
 	return f, nil
 }
 
@@ -110,6 +101,13 @@ func (f *File) ReadAt(b []byte, off int64) Future { return f.submit(&request{buf
 func (f *File) WriteAt(b []byte, off int64) Future {
 	return f.submit(&request{write: true, buf: b, off: off})
 }
+
+// BulkWriteAt uses the queue for writeback work and preserves admission space
+// for foreground requests. Its completion has the same semantics as WriteAt.
+func (f *File) BulkWriteAt(b []byte, off int64) Future {
+	return f.submit(&request{write: true, buf: b, off: off, class: bulk})
+}
+
 func (f *File) submit(r *request) Future {
 	r.done = make(chan Result, 1)
 	future := Future{r.done}
@@ -117,16 +115,29 @@ func (f *File) submit(r *request) Future {
 		r.done <- Result{Err: errors.New("directio: buffer, length and offset must be 4096-byte aligned")}
 		return future
 	}
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	if f.closed {
-		r.done <- Result{Err: io.ErrClosedPipe}
-		return future
-	}
 	r.owner = f
-	f.pending.Add(1)
-	f.queue <- r
-	return future
+	for {
+		f.mu.RLock()
+		if f.closed {
+			f.mu.RUnlock()
+			r.done <- Result{Err: io.ErrClosedPipe}
+			return future
+		}
+		available, err := f.engine.scheduler.submit(r)
+		f.mu.RUnlock()
+		if available == nil {
+			if err != nil {
+				r.done <- Result{Err: err}
+			}
+			return future
+		}
+		// This request has not been accepted. Let file fences and Close
+		// proceed while another file is using the admission budget.
+		select {
+		case <-available:
+		case <-f.closing:
+		}
+	}
 }
 
 // Sync waits for all accepted I/O and ensures successful writes are durable.
@@ -142,7 +153,7 @@ func (f *File) Sync() error {
 		return io.ErrClosedPipe
 	}
 	f.pending.Wait()
-	return f.b.sync()
+	return f.handle.sync()
 }
 func (f *File) Size() (int64, error) {
 	f.mu.RLock()
@@ -150,7 +161,7 @@ func (f *File) Size() (int64, error) {
 	if f.closed {
 		return 0, io.ErrClosedPipe
 	}
-	return f.b.size()
+	return f.handle.size()
 }
 
 // Truncate drains accepted I/O and excludes new admissions until it returns.
@@ -164,16 +175,34 @@ func (f *File) Truncate(n int64) error {
 		return io.ErrClosedPipe
 	}
 	f.pending.Wait()
-	return f.b.truncate(n)
+	return f.handle.truncate(n)
 }
 func (f *File) Close() error {
+	err := f.close()
+	if f.ownsEngine {
+		return errors.Join(err, f.engine.Close())
+	}
+	return err
+}
+
+func (f *File) beginClose() {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	if !f.closed {
 		f.closed = true
-		close(f.queue)
+		close(f.closing)
 	}
-	f.mu.Unlock()
-	<-f.stopped
+}
+
+func (f *File) close() error {
+	f.closeOnce.Do(func() {
+		f.beginClose()
+		f.pending.Wait()
+		f.closeErr = f.handle.close()
+		f.engine.mu.Lock()
+		delete(f.engine.files, f)
+		f.engine.mu.Unlock()
+	})
 	return f.closeErr
 }
 
@@ -182,42 +211,5 @@ func (r *request) complete(result Result) {
 	r.done <- result
 	if r.owner != nil {
 		r.owner.pending.Done()
-	}
-}
-
-type nativeQueue interface {
-	run(depth int, next func() *request)
-}
-
-func runQueues(queues []nativeQueue, depth int, input <-chan *request) {
-	var workers sync.WaitGroup
-	workers.Add(len(queues))
-	for _, q := range queues {
-		go func() {
-			defer workers.Done()
-			for first := range input {
-				next := func() *request {
-					if first != nil {
-						r := first
-						first = nil
-						return r
-					}
-					select {
-					case r := <-input:
-						return r
-					default:
-						return nil
-					}
-				}
-				q.run(depth, next)
-			}
-		}()
-	}
-	workers.Wait()
-}
-
-func failRequests(next func() *request, err error) {
-	for r := next(); r != nil; r = next() {
-		r.complete(Result{Err: err})
 	}
 }

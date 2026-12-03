@@ -17,11 +17,15 @@ type sokvStore struct {
 }
 
 func openSOKV(p *properties.Properties, retries *atomic.Uint64) (store, error) {
-	instance, err := sokv.NewInstance(sokv.InstanceConfig{BufferPoolPages: p.GetInt("cache_mib", 32) * 1024 * 1024 / sokv.PageSize})
+	instance, err := sokv.NewInstance(sokv.InstanceConfig{
+		BufferPoolPages: p.GetInt("cache_mib", 32) * 1024 * 1024 / sokv.PageSize,
+		IOWorkers:       p.GetInt("sokv.io_workers", 0),
+		QueueDepth:      p.GetInt("sokv.queue_depth", 0),
+	})
 	if err != nil {
 		return nil, err
 	}
-	db, err := instance.Open(sokv.Config{RootDir: p.GetString("dir", ""), Name: "ycsb", IOWorkers: p.GetInt("sokv.io_workers", 4), QueueDepth: p.GetInt("sokv.queue_depth", 256)})
+	db, err := instance.Open(sokv.Config{RootDir: p.GetString("dir", ""), Name: "ycsb"})
 	if err != nil {
 		return nil, errors.Join(err, instance.Close())
 	}

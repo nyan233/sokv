@@ -27,10 +27,9 @@ func BenchmarkWALDisjointLeaves(b *testing.B) {
 				}
 				c := testConfig(artifactDir(b))
 				c.BufferPoolPages = 4096
-				c.IOWorkers, c.QueueDepth = 4, 256
 				c.GroupCommitDelay = 200 * time.Microsecond
 				c.MaxWALBytes = 1 << 60
-				db := openTest(b, c)
+				db := openIOBenchDB(b, c, ioBenchOptions{workers: 4, depth: 256})
 				b.Cleanup(func() { must(b, db.Close()) })
 				value := make([]byte, 100)
 				rng := rand.New(rand.NewPCG(23, 41))

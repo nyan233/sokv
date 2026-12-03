@@ -295,7 +295,7 @@ func (p *bufferPool) flush() error {
 	}
 	for i := range images {
 		im := &images[i]
-		im.future = p.file.WriteAt(im.data, int64(im.f.id)*PageSize)
+		im.future = p.file.BulkWriteAt(im.data, int64(im.f.id)*PageSize)
 	}
 	var errs []error
 	for _, im := range images {

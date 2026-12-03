@@ -1,10 +1,13 @@
 package sokv
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
+
+	"github.com/nyan233/sokv/internal/directio"
 )
 
 const DefaultBufferPoolPages = 16384
@@ -17,15 +20,23 @@ type InstanceConfig struct {
 	// Zero selects 16384 pages (128 MiB of raw page data), allocated on demand.
 	// Decoded views, WAL buffers and transaction state require additional memory.
 	BufferPoolPages int
+	// IOWorkers is the number of native I/O workers shared by all files.
+	// Zero uses the logical CPU count reported by runtime.NumCPU.
+	IOWorkers int
+	// QueueDepth is the requested native queue depth per worker. Zero uses 256.
+	// The Darwin backend caps its native window at 16 per worker.
+	QueueDepth int
 }
 
-// Instance owns a shared page cache and its file databases. Transactions and
+// Instance owns a shared page cache and native I/O engine. Transactions and
 // durability remain local to each DB; cross-database transactions are not offered.
 // Use NewInstance or DefaultInstance; the zero value is not initialized.
 type Instance struct {
 	mu        sync.Mutex
 	cache     *pageCache
-	databases map[string]*DB // nil reserves a path while Open is running
+	ioOptions directio.Options
+	ioEngine  *directio.Engine // created at the first Open that needs native I/O
+	databases map[string]*DB   // nil reserves a path while Open is running
 	opening   sync.WaitGroup
 	closed    bool
 	closeOnce sync.Once
@@ -41,7 +52,14 @@ func NewInstance(config InstanceConfig) (*Instance, error) {
 	if config.BufferPoolPages < 16 {
 		return nil, errors.New("BufferPoolPages must be at least 16")
 	}
-	return &Instance{cache: newPageCache(config.BufferPoolPages), databases: make(map[string]*DB)}, nil
+	opts := directio.Options{
+		QueueDepth: cmp.Or(config.QueueDepth, directio.DefaultQueueDepth),
+		Workers:    cmp.Or(config.IOWorkers, directio.DefaultWorkers()),
+	}
+	if err := opts.Validate(); err != nil {
+		return nil, err
+	}
+	return &Instance{cache: newPageCache(config.BufferPoolPages), ioOptions: opts, databases: make(map[string]*DB)}, nil
 }
 
 var defaultInstance = sync.OnceValue(func() *Instance {
@@ -98,7 +116,7 @@ func (i *Instance) Open(config Config) (*DB, error) {
 	i.opening.Add(1)
 	i.mu.Unlock()
 	defer i.opening.Done()
-	db, err := openDatabase(config, i.cache)
+	db, err := openDatabase(config, i)
 	i.mu.Lock()
 	if err != nil {
 		delete(i.databases, path)
@@ -117,6 +135,22 @@ func (i *Instance) Open(config Config) (*DB, error) {
 	i.databases[path] = db
 	i.mu.Unlock()
 	return db, nil
+}
+
+func (i *Instance) openIOEngine() (*directio.Engine, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.closed {
+		return nil, ErrClosed
+	}
+	if i.ioEngine == nil {
+		engine, err := directio.NewEngine(i.ioOptions)
+		if err != nil {
+			return nil, err
+		}
+		i.ioEngine = engine
+	}
+	return i.ioEngine, nil
 }
 
 // Close refuses new Opens and transactions on every owned DB, then drains them.
@@ -142,15 +176,19 @@ func (i *Instance) Close() error {
 		for _, db := range dbs {
 			i.closeErr = errors.Join(i.closeErr, db.Close())
 		}
+		if i.ioEngine != nil {
+			i.closeErr = errors.Join(i.closeErr, i.ioEngine.Close())
+		}
 		i.cache.close()
 	})
 	return i.closeErr
 }
 
-// InstanceStats describes the shared cache and currently attached file databases.
+// InstanceStats describes shared resource settings and currently attached file databases.
 // Counter fields aggregate the currently attached databases, not closed handles.
 type InstanceStats struct {
 	OpenDatabases, BufferCapacity, CachedPages int
+	IOWorkers, QueueDepth                      int
 	DirtyPages                                 int64
 	CacheHits, CacheMisses, Evictions          uint64
 }
@@ -160,6 +198,7 @@ func (i *Instance) Stats() InstanceStats {
 	if i == nil || i.cache == nil {
 		return s
 	}
+	s.IOWorkers, s.QueueDepth = i.ioOptions.Workers, i.ioOptions.QueueDepth
 	i.mu.Lock()
 	for _, db := range i.databases {
 		if db != nil {
