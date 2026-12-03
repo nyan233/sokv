@@ -1,0 +1,3637 @@
+{
+  "run_id": "95da06b8-d235-4955-a798-cc28cc9ac5b5",
+  "deleted_root": "/private/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-large-be76ma1a",
+  "root_exists_after": false,
+  "files": [
+    {
+      "path": "ownership.json",
+      "bytes": 607,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "sql-large-smoke",
+      "bytes": 21436018,
+      "allocated_bytes": 21438464
+    },
+    {
+      "path": "calibration-decision.json",
+      "bytes": 2439,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "proceed.json",
+      "bytes": 33,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "sql-large-formal",
+      "bytes": 21452882,
+      "allocated_bytes": 21454848
+    },
+    {
+      "path": "sql-large",
+      "bytes": 21452882,
+      "allocated_bytes": 21454848
+    },
+    {
+      "path": "build.json",
+      "bytes": 9016,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "smoke/large.data",
+      "bytes": 128974848,
+      "allocated_bytes": 128974848
+    },
+    {
+      "path": "smoke/large.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "smoke/large.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "smoke/large.load-journal",
+      "bytes": 99840,
+      "allocated_bytes": 102400
+    },
+    {
+      "path": "smoke/large.wal.alt",
+      "bytes": 55619584,
+      "allocated_bytes": 55619584
+    },
+    {
+      "path": "tests/sokv-test-1312216265/separate.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1312216265/separate.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1312216265/separate.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1312216265/separate.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1569515841/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1569515841/db.data",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-1569515841/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1569515841/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-63086669/a.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-63086669/a.data",
+      "bytes": 884736,
+      "allocated_bytes": 884736
+    },
+    {
+      "path": "tests/sokv-test-63086669/a.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-63086669/a.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-952812322/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-952812322/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-952812322/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-952812322/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1555487855/parallel.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2583631763/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2583631763/db.data",
+      "bytes": 327680,
+      "allocated_bytes": 327680
+    },
+    {
+      "path": "tests/sokv-test-2583631763/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2583631763/db.wal",
+      "bytes": 241664,
+      "allocated_bytes": 241664
+    },
+    {
+      "path": "tests/sokv-test-1130593103/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1130593103/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1130593103/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1130593103/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-sql-test-265580007/sql.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-sql-test-265580007/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-265580007/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-265580007/sql.data",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-1423306934/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1423306934/db.data",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-1423306934/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1423306934/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-3233977430/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3233977430/db.data",
+      "bytes": 106496,
+      "allocated_bytes": 106496
+    },
+    {
+      "path": "tests/sokv-test-3233977430/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3233977430/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2109235178/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2109235178/db.data",
+      "bytes": 106496,
+      "allocated_bytes": 106496
+    },
+    {
+      "path": "tests/sokv-test-2109235178/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2109235178/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-2390196875/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2390196875/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-2390196875/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2390196875/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2215657846/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2215657846/db.data",
+      "bytes": 98304,
+      "allocated_bytes": 98304
+    },
+    {
+      "path": "tests/sokv-test-2215657846/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2215657846/db.wal",
+      "bytes": 442368,
+      "allocated_bytes": 442368
+    },
+    {
+      "path": "tests/sokv-test-777568716/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-777568716/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-777568716/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-777568716/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-sql-test-1040657765/sql.wal",
+      "bytes": 45056,
+      "allocated_bytes": 45056
+    },
+    {
+      "path": "tests/sokv-sql-test-1040657765/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-1040657765/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1040657765/sql.data",
+      "bytes": 180224,
+      "allocated_bytes": 180224
+    },
+    {
+      "path": "tests/sokv-test-2289913186/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2289913186/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-2289913186/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2289913186/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1605243466/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1605243466/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1605243466/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1605243466/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4136476700/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-4136476700/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-4136476700/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-4136476700/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-3202239420/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3202239420/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-3202239420/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3202239420/db.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-test-2612546664/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2612546664/db.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2612546664/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2612546664/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-sql-test-2396622694/sql.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-sql-test-2396622694/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-2396622694/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-2396622694/sql.data",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-3426163951/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3426163951/db.data",
+      "bytes": 532480,
+      "allocated_bytes": 532480
+    },
+    {
+      "path": "tests/sokv-test-3426163951/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3426163951/db.wal",
+      "bytes": 430080,
+      "allocated_bytes": 430080
+    },
+    {
+      "path": "tests/sokv-sql-test-383619916/sql.wal",
+      "bytes": 36864,
+      "allocated_bytes": 36864
+    },
+    {
+      "path": "tests/sokv-sql-test-383619916/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-383619916/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-383619916/sql.data",
+      "bytes": 131072,
+      "allocated_bytes": 131072
+    },
+    {
+      "path": "tests/sokv-test-985508801/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-985508801/db.data",
+      "bytes": 114688,
+      "allocated_bytes": 114688
+    },
+    {
+      "path": "tests/sokv-test-985508801/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-985508801/db.wal",
+      "bytes": 610304,
+      "allocated_bytes": 610304
+    },
+    {
+      "path": "tests/sokv-test-612366630/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-612366630/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-612366630/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-612366630/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-1050458780/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1050458780/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1050458780/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1050458780/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/harness-2926163007/progress.jsonl",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/harness-2926163007/data/large.data",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3507791554/parallel.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-758446244/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-758446244/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-758446244/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-758446244/db.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-test-4180500566/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4180500566/db.data",
+      "bytes": 851968,
+      "allocated_bytes": 851968
+    },
+    {
+      "path": "tests/sokv-test-4180500566/db.wal.alt",
+      "bytes": 659456,
+      "allocated_bytes": 659456
+    },
+    {
+      "path": "tests/sokv-test-4180500566/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-513181075/sql.wal",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-sql-test-513181075/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-513181075/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-513181075/sql.data",
+      "bytes": 114688,
+      "allocated_bytes": 114688
+    },
+    {
+      "path": "tests/sokv-test-3673613990/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3673613990/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-3673613990/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3673613990/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-3966238846/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3966238846/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-3966238846/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3966238846/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-3649792029/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3649792029/db.data",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-3649792029/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3649792029/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-2706234917/b.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2706234917/b.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2706234917/b.data",
+      "bytes": 884736,
+      "allocated_bytes": 884736
+    },
+    {
+      "path": "tests/sokv-test-2706234917/b.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-286673038/opening.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-286673038/opening.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-286673038/opening.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-286673038/opening.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1326559892/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1326559892/db.data",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1326559892/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1326559892/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-sql-test-1308306947/sql.wal",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-sql-test-1308306947/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-1308306947/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1308306947/sql.data",
+      "bytes": 65536,
+      "allocated_bytes": 65536
+    },
+    {
+      "path": "tests/sokv-test-1819003112/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1819003112/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1819003112/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1819003112/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-io-shared-3582084357/0.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-io-shared-3582084357/1.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-io-shared-3582084357/2.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-io-shared-3582084357/3.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/harness-635199214/fixture.load-journal",
+      "bytes": 2560,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2798881430/b.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2798881430/b.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2798881430/b.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2798881430/b.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2756145583/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2756145583/db.data",
+      "bytes": 155648,
+      "allocated_bytes": 155648
+    },
+    {
+      "path": "tests/sokv-test-2756145583/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2756145583/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1340516325/bad.data",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1340516325/bad.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1340516325/bad.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1340516325/bad.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2667625947/slow.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2667625947/slow.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-2667625947/slow.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2667625947/slow.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-3083135615/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3083135615/db.data",
+      "bytes": 344064,
+      "allocated_bytes": 344064
+    },
+    {
+      "path": "tests/sokv-test-3083135615/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3083135615/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-358473239/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-358473239/db.data",
+      "bytes": 106496,
+      "allocated_bytes": 106496
+    },
+    {
+      "path": "tests/sokv-test-358473239/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-358473239/db.wal",
+      "bytes": 528384,
+      "allocated_bytes": 528384
+    },
+    {
+      "path": "tests/sokv-darwin-aio-2763398063/aio.data",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-3417425584/sql.wal",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-sql-test-3417425584/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-3417425584/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-3417425584/sql.data",
+      "bytes": 147456,
+      "allocated_bytes": 147456
+    },
+    {
+      "path": "tests/sokv-test-1787076235/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1787076235/db.data",
+      "bytes": 532480,
+      "allocated_bytes": 532480
+    },
+    {
+      "path": "tests/sokv-test-1787076235/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1787076235/db.wal",
+      "bytes": 430080,
+      "allocated_bytes": 430080
+    },
+    {
+      "path": "tests/sokv-test-2038760637/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2038760637/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-2038760637/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2038760637/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-4018535250/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4018535250/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-4018535250/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4018535250/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-io-multi-2962735349/drain.data",
+      "bytes": 2097152,
+      "allocated_bytes": 2097152
+    },
+    {
+      "path": "tests/sokv-test-3703761257/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3703761257/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-3703761257/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3703761257/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2461443544/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2461443544/db.data",
+      "bytes": 532480,
+      "allocated_bytes": 532480
+    },
+    {
+      "path": "tests/sokv-test-2461443544/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2461443544/db.wal",
+      "bytes": 430080,
+      "allocated_bytes": 430080
+    },
+    {
+      "path": "tests/sokv-test-2422064049/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2422064049/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-2422064049/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2422064049/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-2358542699/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2358542699/db.data",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-2358542699/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2358542699/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-2995410546/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2995410546/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-2995410546/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2995410546/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2169386327/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2169386327/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-2169386327/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2169386327/db.wal",
+      "bytes": 69632,
+      "allocated_bytes": 69632
+    },
+    {
+      "path": "tests/sokv-test-2683438129/db.control",
+      "bytes": 512,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2683438129/db.data",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2683438129/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2683438129/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3809764753/parallel.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4223831242/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4223831242/db.data",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-4223831242/db.wal.alt",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-4223831242/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1998935980/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1998935980/db.data",
+      "bytes": 270336,
+      "allocated_bytes": 270336
+    },
+    {
+      "path": "tests/sokv-test-1998935980/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1998935980/db.wal",
+      "bytes": 151552,
+      "allocated_bytes": 151552
+    },
+    {
+      "path": "tests/sokv-test-1412946054/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1412946054/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1412946054/db.wal.alt",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-1412946054/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1719706741/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1719706741/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1719706741/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1719706741/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-18932227/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-18932227/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-18932227/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-18932227/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-435361666/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-435361666/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-435361666/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-435361666/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-bucket-sql-crash-2327553666/contract.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-bucket-sql-crash-2327553666/contract.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-bucket-sql-crash-2327553666/contract.data",
+      "bytes": 163840,
+      "allocated_bytes": 163840
+    },
+    {
+      "path": "tests/sokv-bucket-sql-crash-2327553666/contract.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1334485630/other.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1334485630/other.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1334485630/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1334485630/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1334485630/other.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1334485630/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1334485630/other.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1334485630/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1424370510/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1424370510/db.data",
+      "bytes": 1007616,
+      "allocated_bytes": 1007616
+    },
+    {
+      "path": "tests/sokv-test-1424370510/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1424370510/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2991775990/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2991775990/db.data",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-2991775990/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2991775990/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-1290478664/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1290478664/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1290478664/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1290478664/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-darwin-aio-3277929125/aio.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-678413528/default.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-678413528/default.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-678413528/default.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-678413528/default.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3150232965/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3150232965/db.data",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3150232965/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3150232965/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-aio-pressure-3628151899/pressure.data",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-469198095/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-469198095/db.data",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-469198095/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-469198095/db.wal",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-4069061384/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-4069061384/db.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-4069061384/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-4069061384/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-183931449/b.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-183931449/b.wal",
+      "bytes": 45056,
+      "allocated_bytes": 45056
+    },
+    {
+      "path": "tests/sokv-test-183931449/b.data",
+      "bytes": 671744,
+      "allocated_bytes": 671744
+    },
+    {
+      "path": "tests/sokv-test-183931449/b.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1014074583/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1014074583/db.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-1014074583/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1014074583/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1147627745/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1147627745/db.data",
+      "bytes": 196608,
+      "allocated_bytes": 196608
+    },
+    {
+      "path": "tests/sokv-test-1147627745/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1147627745/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-3643368372/sql.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-sql-test-3643368372/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-3643368372/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-3643368372/sql.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-3005354575/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3005354575/db.data",
+      "bytes": 98304,
+      "allocated_bytes": 98304
+    },
+    {
+      "path": "tests/sokv-test-3005354575/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3005354575/db.wal",
+      "bytes": 90112,
+      "allocated_bytes": 90112
+    },
+    {
+      "path": "tests/sokv-test-24063115/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-24063115/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-24063115/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-24063115/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sql-large-workload-4171272012/workload.data",
+      "bytes": 8527872,
+      "allocated_bytes": 8527872
+    },
+    {
+      "path": "tests/sql-large-workload-4171272012/workload.wal",
+      "bytes": 8404992,
+      "allocated_bytes": 8404992
+    },
+    {
+      "path": "tests/sql-large-workload-4171272012/workload.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-4171272012/workload.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sql-large-workload-3964668401/workload.data",
+      "bytes": 8527872,
+      "allocated_bytes": 8527872
+    },
+    {
+      "path": "tests/sql-large-workload-3964668401/workload.wal",
+      "bytes": 8368128,
+      "allocated_bytes": 8368128
+    },
+    {
+      "path": "tests/sql-large-workload-3964668401/workload.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-3964668401/workload.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-4129005772/sql.wal",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-sql-test-4129005772/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-4129005772/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-4129005772/sql.data",
+      "bytes": 81920,
+      "allocated_bytes": 81920
+    },
+    {
+      "path": "tests/sokv-test-2636600279/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2636600279/db.data",
+      "bytes": 65536,
+      "allocated_bytes": 65536
+    },
+    {
+      "path": "tests/sokv-test-2636600279/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2636600279/db.wal",
+      "bytes": 36864,
+      "allocated_bytes": 36864
+    },
+    {
+      "path": "tests/sokv-sql-test-4206973923/sql.wal",
+      "bytes": 65536,
+      "allocated_bytes": 65536
+    },
+    {
+      "path": "tests/sokv-sql-test-4206973923/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-4206973923/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-4206973923/sql.data",
+      "bytes": 122880,
+      "allocated_bytes": 122880
+    },
+    {
+      "path": "tests/sokv-test-1046663053/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1046663053/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1046663053/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1046663053/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1574093445/fast.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1574093445/fast.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1574093445/fast.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1574093445/fast.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-817852317/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-817852317/db.data",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-817852317/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-817852317/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-sql-test-1549512593/sql.wal",
+      "bytes": 53248,
+      "allocated_bytes": 53248
+    },
+    {
+      "path": "tests/sokv-sql-test-1549512593/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-1549512593/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1549512593/sql.data",
+      "bytes": 106496,
+      "allocated_bytes": 106496
+    },
+    {
+      "path": "tests/sokv-test-3693329314/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3693329314/db.data",
+      "bytes": 73728,
+      "allocated_bytes": 73728
+    },
+    {
+      "path": "tests/sokv-test-3693329314/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3693329314/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4138681429/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4138681429/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-4138681429/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4138681429/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1169596242/sql.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-sql-test-1169596242/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-1169596242/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1169596242/sql.data",
+      "bytes": 90112,
+      "allocated_bytes": 90112
+    },
+    {
+      "path": "tests/harness-3602887355/fixture.load-journal",
+      "bytes": 2560,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-2607834507/sql.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-sql-test-2607834507/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-2607834507/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-2607834507/sql.data",
+      "bytes": 81920,
+      "allocated_bytes": 81920
+    },
+    {
+      "path": "tests/sokv-sql-test-1501884163/sql.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-sql-test-1501884163/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-1501884163/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1501884163/sql.data",
+      "bytes": 90112,
+      "allocated_bytes": 90112
+    },
+    {
+      "path": "tests/sokv-test-1630205977/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1630205977/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1630205977/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1630205977/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2086999279/db.control",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2086999279/db.data",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2086999279/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2086999279/db.wal",
+      "bytes": 512,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-930083208/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-930083208/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-930083208/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-930083208/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-57666917/parallel.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-4007859014/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-4007859014/db.data",
+      "bytes": 90112,
+      "allocated_bytes": 90112
+    },
+    {
+      "path": "tests/sokv-test-4007859014/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-4007859014/db.wal",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-3573790540/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3573790540/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-3573790540/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3573790540/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1854764642/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1854764642/db.data",
+      "bytes": 73728,
+      "allocated_bytes": 73728
+    },
+    {
+      "path": "tests/sokv-test-1854764642/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1854764642/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1445934176/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1445934176/db.data",
+      "bytes": 81920,
+      "allocated_bytes": 81920
+    },
+    {
+      "path": "tests/sokv-test-1445934176/db.wal.alt",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-1445934176/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1596954049/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1596954049/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1596954049/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1596954049/db.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-test-374942445/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-374942445/db.data",
+      "bytes": 81920,
+      "allocated_bytes": 81920
+    },
+    {
+      "path": "tests/sokv-test-374942445/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-374942445/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-aio-pressure-3037962989/pressure.data",
+      "bytes": 131072,
+      "allocated_bytes": 131072
+    },
+    {
+      "path": "tests/sokv-test-2995922140/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2995922140/db.data",
+      "bytes": 90112,
+      "allocated_bytes": 90112
+    },
+    {
+      "path": "tests/sokv-test-2995922140/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2995922140/db.wal",
+      "bytes": 360448,
+      "allocated_bytes": 360448
+    },
+    {
+      "path": "tests/sokv-sql-test-4021219767/sql.wal",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-sql-test-4021219767/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-4021219767/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-4021219767/sql.data",
+      "bytes": 65536,
+      "allocated_bytes": 65536
+    },
+    {
+      "path": "tests/harness-2624916728/progress.jsonl",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/harness-2624916728/data/large.data",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1616524331/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1616524331/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1616524331/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1616524331/db.wal",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-4007957116/a.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-4007957116/a.data",
+      "bytes": 671744,
+      "allocated_bytes": 671744
+    },
+    {
+      "path": "tests/sokv-test-4007957116/a.wal",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-4007957116/a.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-802495275/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-802495275/db.data",
+      "bytes": 90112,
+      "allocated_bytes": 90112
+    },
+    {
+      "path": "tests/sokv-test-802495275/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-802495275/db.wal",
+      "bytes": 61440,
+      "allocated_bytes": 61440
+    },
+    {
+      "path": "tests/sokv-bucket-sql-snapshot-212633769/contract.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-bucket-sql-snapshot-212633769/contract.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-bucket-sql-snapshot-212633769/contract.data",
+      "bytes": 204800,
+      "allocated_bytes": 204800
+    },
+    {
+      "path": "tests/sokv-bucket-sql-snapshot-212633769/contract.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3544418018/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3544418018/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-3544418018/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3544418018/db.wal",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-sql-test-1670314201/sql.wal",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-sql-test-1670314201/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-1670314201/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1670314201/sql.data",
+      "bytes": 114688,
+      "allocated_bytes": 114688
+    },
+    {
+      "path": "tests/sql-large-workload-360452247/workload.data",
+      "bytes": 8527872,
+      "allocated_bytes": 8527872
+    },
+    {
+      "path": "tests/sql-large-workload-360452247/workload.wal",
+      "bytes": 8396800,
+      "allocated_bytes": 8396800
+    },
+    {
+      "path": "tests/sql-large-workload-360452247/workload.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-360452247/workload.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3025574852/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3025574852/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-3025574852/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3025574852/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-3015493893/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-3015493893/db.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-3015493893/db.wal.alt",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-3015493893/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2020878355/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2020878355/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-2020878355/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2020878355/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2869346372/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2869346372/db.data",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-2869346372/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2869346372/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-1581027100/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1581027100/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1581027100/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1581027100/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-sql-test-664341944/sql.wal",
+      "bytes": 73728,
+      "allocated_bytes": 73728
+    },
+    {
+      "path": "tests/sokv-sql-test-664341944/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-664341944/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-664341944/sql.data",
+      "bytes": 212992,
+      "allocated_bytes": 212992
+    },
+    {
+      "path": "tests/sokv-test-318094624/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-318094624/db.data",
+      "bytes": 122880,
+      "allocated_bytes": 122880
+    },
+    {
+      "path": "tests/sokv-test-318094624/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-318094624/db.wal",
+      "bytes": 692224,
+      "allocated_bytes": 692224
+    },
+    {
+      "path": "tests/sokv-test-3885694044/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3885694044/db.data",
+      "bytes": 532480,
+      "allocated_bytes": 532480
+    },
+    {
+      "path": "tests/sokv-test-3885694044/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3885694044/db.wal",
+      "bytes": 434176,
+      "allocated_bytes": 434176
+    },
+    {
+      "path": "tests/sokv-test-2038085732/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2038085732/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-2038085732/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2038085732/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-2875714514/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2875714514/db.data",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-2875714514/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2875714514/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-2436772003/a.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2436772003/a.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2436772003/a.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2436772003/a.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-io-test-1345194321/direct.data",
+      "bytes": 524288,
+      "allocated_bytes": 524288
+    },
+    {
+      "path": "tests/sokv-test-1317696689/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1317696689/db.data",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1317696689/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1317696689/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2818474276/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2818474276/db.data",
+      "bytes": 139264,
+      "allocated_bytes": 139264
+    },
+    {
+      "path": "tests/sokv-test-2818474276/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2818474276/db.wal",
+      "bytes": 270336,
+      "allocated_bytes": 270336
+    },
+    {
+      "path": "tests/sokv-test-2324748125/pressure.wal",
+      "bytes": 10510336,
+      "allocated_bytes": 10510336
+    },
+    {
+      "path": "tests/sokv-test-2591081865/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2591081865/db.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2591081865/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2591081865/db.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-sql-test-3110929471/sql.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-sql-test-3110929471/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-3110929471/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-3110929471/sql.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-799902196/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-799902196/db.data",
+      "bytes": 73728,
+      "allocated_bytes": 73728
+    },
+    {
+      "path": "tests/sokv-test-799902196/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-799902196/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1270845327/a.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1270845327/a.data",
+      "bytes": 434176,
+      "allocated_bytes": 434176
+    },
+    {
+      "path": "tests/sokv-test-1270845327/b.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1270845327/b.wal",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-1270845327/a.wal",
+      "bytes": 57344,
+      "allocated_bytes": 57344
+    },
+    {
+      "path": "tests/sokv-test-1270845327/a.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1270845327/b.data",
+      "bytes": 434176,
+      "allocated_bytes": 434176
+    },
+    {
+      "path": "tests/sokv-test-1270845327/b.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-2380724458/sql.wal",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-sql-test-2380724458/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-2380724458/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-2380724458/sql.data",
+      "bytes": 98304,
+      "allocated_bytes": 98304
+    },
+    {
+      "path": "tests/sokv-test-714214141/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-714214141/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-714214141/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-714214141/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-821108374/parallel.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-899001724/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-899001724/db.data",
+      "bytes": 131072,
+      "allocated_bytes": 131072
+    },
+    {
+      "path": "tests/sokv-test-899001724/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-899001724/db.wal",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-sql-test-3953802924/sql.wal",
+      "bytes": 45056,
+      "allocated_bytes": 45056
+    },
+    {
+      "path": "tests/sokv-sql-test-3953802924/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-3953802924/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-3953802924/sql.data",
+      "bytes": 212992,
+      "allocated_bytes": 212992
+    },
+    {
+      "path": "tests/sokv-test-2303523085/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2303523085/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-2303523085/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2303523085/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-1193014039/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1193014039/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1193014039/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1193014039/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-255895750/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-255895750/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-255895750/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-255895750/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/harness-3062476128/progress.jsonl",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/harness-3062476128/data/large.data",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3909833564/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3909833564/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-3909833564/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3909833564/db.wal",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-2106650336/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2106650336/db.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-2106650336/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2106650336/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-3784444192/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3784444192/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-3784444192/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3784444192/db.wal",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-1006324449/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1006324449/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-1006324449/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1006324449/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/harness-527503074/fixture.load-journal",
+      "bytes": 2560,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1077973642/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1077973642/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-1077973642/db.wal.alt",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-1077973642/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2582770392/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2582770392/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-2582770392/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2582770392/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-sql-test-2611774934/sql.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-sql-test-2611774934/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-2611774934/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-2611774934/sql.data",
+      "bytes": 90112,
+      "allocated_bytes": 90112
+    },
+    {
+      "path": "tests/sokv-test-202047361/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-202047361/db.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-202047361/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-202047361/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-sql-test-2172629640/sql.wal",
+      "bytes": 69632,
+      "allocated_bytes": 69632
+    },
+    {
+      "path": "tests/sokv-sql-test-2172629640/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-2172629640/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-2172629640/sql.data",
+      "bytes": 196608,
+      "allocated_bytes": 196608
+    },
+    {
+      "path": "tests/sokv-test-2231628505/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2231628505/db.data",
+      "bytes": 40960,
+      "allocated_bytes": 40960
+    },
+    {
+      "path": "tests/sokv-test-2231628505/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2231628505/db.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-test-1616853271/typed.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1616853271/typed.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1616853271/typed.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-1616853271/typed.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-856927190/a.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-856927190/a.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-856927190/a.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-856927190/a.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-3120283257/sql.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-sql-test-3120283257/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-3120283257/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-3120283257/sql.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-978622088/capped.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-978622088/capped.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "tests/sokv-test-978622088/capped.data",
+      "bytes": 344064,
+      "allocated_bytes": 344064
+    },
+    {
+      "path": "tests/sokv-test-978622088/capped.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-crash-1503193364/recovery.wal",
+      "bytes": 36864,
+      "allocated_bytes": 36864
+    },
+    {
+      "path": "tests/sokv-sql-crash-1503193364/recovery.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-crash-1503193364/recovery.data",
+      "bytes": 131072,
+      "allocated_bytes": 131072
+    },
+    {
+      "path": "tests/sokv-sql-crash-1503193364/recovery.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-2760509766/workload.data",
+      "bytes": 8527872,
+      "allocated_bytes": 8527872
+    },
+    {
+      "path": "tests/sql-large-workload-2760509766/workload.wal",
+      "bytes": 8404992,
+      "allocated_bytes": 8404992
+    },
+    {
+      "path": "tests/sql-large-workload-2760509766/workload.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-2760509766/workload.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1041208903/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1041208903/db.data",
+      "bytes": 49152,
+      "allocated_bytes": 49152
+    },
+    {
+      "path": "tests/sokv-test-1041208903/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-1041208903/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1370133043/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-1370133043/db.data",
+      "bytes": 139264,
+      "allocated_bytes": 139264
+    },
+    {
+      "path": "tests/sokv-test-1370133043/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-1370133043/db.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-15065603/b.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-15065603/b.wal",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-15065603/b.data",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sokv-test-15065603/b.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-3956093214/good.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-3956093214/good.data",
+      "bytes": 24576,
+      "allocated_bytes": 24576
+    },
+    {
+      "path": "tests/sokv-test-3956093214/good.wal",
+      "bytes": 12288,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "tests/sokv-test-3956093214/good.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-darwin-aio-3989849000/aio.data",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sql-large-workload-2611460995/workload.data",
+      "bytes": 8527872,
+      "allocated_bytes": 8527872
+    },
+    {
+      "path": "tests/sql-large-workload-2611460995/workload.wal",
+      "bytes": 8388608,
+      "allocated_bytes": 8388608
+    },
+    {
+      "path": "tests/sql-large-workload-2611460995/workload.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-2611460995/workload.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2662219466/db.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2662219466/db.data",
+      "bytes": 1515520,
+      "allocated_bytes": 1515520
+    },
+    {
+      "path": "tests/sokv-test-2662219466/db.wal.alt",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "tests/sokv-test-2662219466/db.wal",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1068823311/sql.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sokv-sql-test-1068823311/sql.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-sql-test-1068823311/sql.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-sql-test-1068823311/sql.data",
+      "bytes": 73728,
+      "allocated_bytes": 73728
+    },
+    {
+      "path": "tests/sokv-test-599239630/packed.wal",
+      "bytes": 20480,
+      "allocated_bytes": 20480
+    },
+    {
+      "path": "tests/sql-large-workload-1104078867/workload.data",
+      "bytes": 8527872,
+      "allocated_bytes": 8527872
+    },
+    {
+      "path": "tests/sql-large-workload-1104078867/workload.wal",
+      "bytes": 8364032,
+      "allocated_bytes": 8364032
+    },
+    {
+      "path": "tests/sql-large-workload-1104078867/workload.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-1104078867/workload.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-650120055/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-650120055/db.data",
+      "bytes": 32768,
+      "allocated_bytes": 32768
+    },
+    {
+      "path": "tests/sokv-test-650120055/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-650120055/db.wal",
+      "bytes": 16384,
+      "allocated_bytes": 16384
+    },
+    {
+      "path": "tests/sql-large-workload-1884962230/workload.data",
+      "bytes": 8527872,
+      "allocated_bytes": 8527872
+    },
+    {
+      "path": "tests/sql-large-workload-1884962230/workload.wal",
+      "bytes": 8400896,
+      "allocated_bytes": 8400896
+    },
+    {
+      "path": "tests/sql-large-workload-1884962230/workload.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sql-large-workload-1884962230/workload.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2244220876/db.control",
+      "bytes": 4096,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "tests/sokv-test-2244220876/db.data",
+      "bytes": 65536,
+      "allocated_bytes": 65536
+    },
+    {
+      "path": "tests/sokv-test-2244220876/db.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "tests/sokv-test-2244220876/db.wal",
+      "bytes": 28672,
+      "allocated_bytes": 28672
+    },
+    {
+      "path": "logs/formal-load.stdout.jsonl",
+      "bytes": 1064417,
+      "allocated_bytes": 2101248
+    },
+    {
+      "path": "logs/smoke-suite.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/formal-suite.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/smoke-reopen.command.json",
+      "bytes": 571,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/formal-suite.command.json",
+      "bytes": 814,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/formal-load.observer.json",
+      "bytes": 247,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-load.stdout.jsonl",
+      "bytes": 4571,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "logs/formal-reopen.stdout.jsonl",
+      "bytes": 2228,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-suite.monitor.jsonl",
+      "bytes": 9287,
+      "allocated_bytes": 12288
+    },
+    {
+      "path": "logs/observer-rss.monitor.jsonl",
+      "bytes": 2672,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/formal-load.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/formal-reopen.command.json",
+      "bytes": 577,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-load.command.json",
+      "bytes": 666,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/formal-suite.stdout.jsonl",
+      "bytes": 201232,
+      "allocated_bytes": 266240
+    },
+    {
+      "path": "logs/smoke-reopen.stdout.jsonl",
+      "bytes": 1989,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/formal-suite.monitor.jsonl",
+      "bytes": 29489595,
+      "allocated_bytes": 30437376
+    },
+    {
+      "path": "logs/smoke-reopen.observer.json",
+      "bytes": 231,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-load.monitor.jsonl",
+      "bytes": 4644,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "logs/formal-reopen.observer.json",
+      "bytes": 239,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-default.monitor.jsonl",
+      "bytes": 186111,
+      "allocated_bytes": 188416
+    },
+    {
+      "path": "logs/observer-smoke.monitor.jsonl",
+      "bytes": 646,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/formal-load.command.json",
+      "bytes": 909,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-suite.stdout.jsonl",
+      "bytes": 33855,
+      "allocated_bytes": 36864
+    },
+    {
+      "path": "logs/formal-load.monitor.jsonl",
+      "bytes": 69170532,
+      "allocated_bytes": 83914752
+    },
+    {
+      "path": "logs/smoke-default.command.json",
+      "bytes": 753,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-suite.observer.json",
+      "bytes": 232,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/observer-rss.observer.json",
+      "bytes": 229,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-default.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/observer-smoke.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/observer-rss.command.json",
+      "bytes": 360,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/observer-smoke.stdout.jsonl",
+      "bytes": 12,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-reopen.monitor.jsonl",
+      "bytes": 62039,
+      "allocated_bytes": 65536
+    },
+    {
+      "path": "logs/formal-suite.observer.json",
+      "bytes": 240,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-load.observer.json",
+      "bytes": 239,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-load.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/formal-reopen.monitor.jsonl",
+      "bytes": 14046841,
+      "allocated_bytes": 14708736
+    },
+    {
+      "path": "logs/smoke-default.observer.json",
+      "bytes": 232,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/smoke-reopen.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/observer-rss.stdout.jsonl",
+      "bytes": 12,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/observer-smoke.command.json",
+      "bytes": 330,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/observer-smoke.observer.json",
+      "bytes": 219,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "logs/formal-reopen.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/smoke-default.stdout.jsonl",
+      "bytes": 34697,
+      "allocated_bytes": 36864
+    },
+    {
+      "path": "logs/observer-rss.stderr.log",
+      "bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "logs/smoke-suite.command.json",
+      "bytes": 724,
+      "allocated_bytes": 4096
+    },
+    {
+      "path": "data/large.data",
+      "bytes": 69886017536,
+      "allocated_bytes": 69896912896
+    },
+    {
+      "path": "data/large.control",
+      "bytes": 8192,
+      "allocated_bytes": 8192
+    },
+    {
+      "path": "data/large.wal",
+      "bytes": 2084683776,
+      "allocated_bytes": 2097156096
+    },
+    {
+      "path": "data/large.load-journal",
+      "bytes": 24956416,
+      "allocated_bytes": 25231360
+    },
+    {
+      "path": "data/large.wal.alt",
+      "bytes": 0,
+      "allocated_bytes": 0
+    }
+  ],
+  "logical_bytes_removed": 72518888269,
+  "allocated_bytes_removed": 72560123904,
+  "available_bytes_before": 195316731904,
+  "available_bytes_after": 267887394816,
+  "elapsed_seconds": 2.3255342499999996
+}
