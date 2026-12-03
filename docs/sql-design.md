@@ -122,9 +122,9 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 运行验证：
 
 ```sh
-CGO_ENABLED=0 go test ./sql
-go test -race ./...
-go test ./sql -run='^$' -fuzz=FuzzParser -fuzztime=10s -parallel=2
+CGO_ENABLED=0 go -C sql test ./...
+go -C sql test -race ./...
+go -C sql test -run='^$' -fuzz=FuzzParser -fuzztime=10s -parallel=2
 ```
 
 测试保留磁盘数据目录并记录路径，不主动删除文件。

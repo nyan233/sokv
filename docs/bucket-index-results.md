@@ -62,7 +62,7 @@ v06 完整和短 WAL/control 头均明确拒绝。另由基线程序实际生成
 
 ```sh
 CGO_ENABLED=0 GOFLAGS='-mod=readonly -buildvcs=false' \
-  go test -c -tags research -o /path/to/candidate-sql.test ./sql
+  go -C sql test -c -tags research -o /path/to/candidate-sql.test .
 
 /path/to/candidate-sql.test -test.run='^$' \
   -test.bench='^BenchmarkSQLSecondaryIndex$/^lookup$/^secondary_index$' \

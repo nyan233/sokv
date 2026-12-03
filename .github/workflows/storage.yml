@@ -14,11 +14,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.x'
+          cache-dependency-path: |
+            go.sum
+            sql/go.sum
       - run: go test -race -count=1 -timeout 5m ./...
       - run: go vet ./...
+      - run: go -C sql test -race -count=1 -timeout 5m ./...
+      - run: go -C sql vet ./...
       - name: Test Darwin without cgo
         if: runner.os == 'macOS'
-        run: go test -tags research -count=1 -timeout 5m ./...
+        run: |
+          go test -tags research -count=1 -timeout 5m ./...
+          go -C sql test -tags research -count=1 -timeout 5m ./...
         env:
           CGO_ENABLED: '0'
   linux-arm64:
@@ -28,7 +35,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.x'
-      - run: go build ./...
+          cache-dependency-path: |
+            go.sum
+            sql/go.sum
+      - run: |
+          go build ./...
+          go -C sql build ./...
         env:
           GOOS: linux
           GOARCH: arm64

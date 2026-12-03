@@ -1,5 +1,6 @@
 // Package sql provides a small database/sql driver backed by an existing sokv DB.
-// Use database/sql.OpenDB(NewConnector(kv)); the caller retains ownership of kv.
+// Use database/sql.OpenDB(NewConnector(kv)) or OpenReadWritePools(kv).
+// The caller retains ownership of kv.
 // Transactions use begin-time MVCC snapshots and see their own writes. SQL
 // writers coordinate per table. An execution error aborts the entire transaction;
 // there are no implicit retries or statement savepoints. See README.md for the
@@ -24,11 +25,26 @@ import (
 
 // Connector adapts a borrowed sokv DB to database/sql. It can be shared by pools.
 // Closing a pool does not close the underlying KV database.
-type Connector struct{ db *sokv.DB }
+type Connector struct {
+	db       *sokv.DB
+	readOnly bool
+}
 
 // NewConnector creates a connector for database/sql.OpenDB. Close all SQL pools
 // before closing db. The namespace starting with \x00sokv.sql/v1/ is reserved.
 func NewConnector(db *sokv.DB) *Connector { return &Connector{db: db} }
+
+// OpenReadWritePools opens independent read-only and write pools borrowing db.
+// The write pool uses one connection, so writes sent through it wait for a
+// connection before starting a transaction. Use the read pool for standalone
+// queries and the write pool for transactions that read and write together.
+// Close both pools before closing db.
+func OpenReadWritePools(db *sokv.DB) (read, write *stdsql.DB) {
+	read = stdsql.OpenDB(&Connector{db: db, readOnly: true})
+	write = stdsql.OpenDB(NewConnector(db))
+	write.SetMaxOpenConns(1)
+	return read, write
+}
 
 // Connect creates a logical connection; I/O workers belong to the shared KV DB.
 func (c *Connector) Connect(ctx context.Context) (driver.Conn, error) {
@@ -38,7 +54,7 @@ func (c *Connector) Connect(ctx context.Context) (driver.Conn, error) {
 	if c.db == nil {
 		return nil, errors.New("sokv/sql: nil KV database")
 	}
-	return &connection{db: c.db}, nil
+	return &connection{db: c.db, readOnly: c.readOnly}, nil
 }
 
 // Driver returns this connector's driver. Prefer OpenDB rather than global DSNs.
@@ -66,10 +82,11 @@ func (s *session) abort(err error) error {
 }
 
 type connection struct {
-	mu     sync.Mutex
-	db     *sokv.DB
-	active *session
-	closed bool
+	mu       sync.Mutex
+	db       *sokv.DB
+	readOnly bool
+	active   *session
+	closed   bool
 }
 
 func (c *connection) check() error {
@@ -133,7 +150,7 @@ func (c *connection) BeginTx(ctx context.Context, opts driver.TxOptions) (driver
 		return nil, fmt.Errorf("%w: isolation level %d; use LevelDefault or LevelSnapshot", ErrUnsupported, opts.Isolation)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	raw, err := c.db.BeginWithOptions(ctx, sokv.TransactionOptions{ReadOnly: opts.ReadOnly, Concurrency: sokv.Pessimistic})
+	raw, err := c.db.BeginWithOptions(ctx, sokv.TransactionOptions{ReadOnly: c.readOnly || opts.ReadOnly, Concurrency: sokv.Pessimistic})
 	if err != nil {
 		cancel()
 		return nil, err
@@ -200,6 +217,9 @@ func (c *connection) run(ctx context.Context, query string, st *program, values 
 	}
 	if err := ctx.Err(); err != nil {
 		return fail(err)
+	}
+	if c.readOnly && !wantRows {
+		return fail(sokv.ErrReadOnly)
 	}
 	var err error
 	if st == nil {

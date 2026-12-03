@@ -39,9 +39,9 @@ python3 benchmarks/sql-storage/compare.py \
 单独运行：
 
 ```sh
-CGO_ENABLED=0 go test ./sql -run='^$' \
+CGO_ENABLED=0 go -C sql test -run='^$' \
   -bench='^BenchmarkSQL(RowCodec|CatalogDecode)$' -benchmem -benchtime=200ms -cpu=8
-CGO_ENABLED=0 go test ./sql -run='^$' \
+CGO_ENABLED=0 go -C sql test -run='^$' \
   -bench='^BenchmarkSQLStorage$' -benchmem -benchtime=256x -cpu=8
 ```
 

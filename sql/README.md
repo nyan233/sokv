@@ -2,6 +2,16 @@
 
 在 sokv 上使用标准 `database/sql`，无需启动 SQL 服务。一个文件数据库可以包含多个表，每个表和二级索引各使用一棵独立的 Bucket B-tree。
 
+SQL 是独立的 Go module `github.com/nyan233/sokv/sql`，TiDB parser 及其依赖由这个 module 管理。仅使用 KV 时，导入 `github.com/nyan233/sokv` 即可。
+
+从已发布的拆分版本安装时，可以用同一个提交号替换下例的 `REVISION`。
+
+```sh
+go get github.com/nyan233/sokv@REVISION github.com/nyan233/sokv/sql@REVISION
+```
+
+在本仓库中，SQL 子模块通过本地 `replace` 使用同一 checkout 的 KV 代码，可从仓库根目录运行 `go -C sql test ./...`。发布 SQL 子模块前，应将 `sql/go.mod` 中的 KV 版本升级到包含本次拆分的版本，以避免旧 KV 版本也提供 `github.com/nyan233/sokv/sql` 这个包。
+
 ## 快速上手
 
 先按 [KV 示例](../README.md#快速上手) 打开 `*sokv.DB`，再将它交给 SQL 连接池：
@@ -42,6 +52,18 @@ func example(kv *sokv.DB) error {
 
 底层 KV 可以由 `sokv.Open` 或自建的 `Instance.Open` 打开。同一实例下的文件 DB、SQL 连接和表共享缓存预算；SQL Connector 借用文件 DB，不拥有实例。先关闭 SQL 连接池，再关闭文件 DB 或整个实例，见[实例与文件数据库](../docs/kv-guide.md#实例与文件数据库)。
 
+## 独立读池和单连接写池
+
+`sokvsql.OpenReadWritePools(kv)` 返回一个只读连接池和一个单连接写池。普通查询交给读池，DDL、DML 和需要同时读写的事务交给写池。写请求等到拿到写连接后才开启事务，读池可以在此期间用独立连接读取 MVCC 快照。
+
+```go
+read, write := sokvsql.OpenReadWritePools(kv)
+defer read.Close()
+defer write.Close()
+```
+
+单写排队适用于通过这个写池提交的请求。应用需要跨表并发写入时，可以继续用 `sql.OpenDB(sokvsql.NewConnector(kv))`。
+
 ## 支持范围
 
 - `CREATE/DROP TABLE`、`CREATE [UNIQUE] INDEX`、`DROP INDEX ... ON ...`、`INSERT/SELECT/UPDATE/DELETE`、`WHERE`、`ORDER BY`、`LIMIT`、`COUNT(*)`。
@@ -64,7 +86,7 @@ func example(kv *sokv.DB) error {
 
 扫描使用热缓存。持久插入没有稳定提速；8192 行批量插入样本的数据文件缩小 32.2%，保留的 WAL 增大 8.7%。[完整报告与原始数据](../docs/sql-storage-results.md) · [复现方法](../benchmarks/sql-storage/README.md)。
 
-当前版本的五轮对照：2,048 行热数据的等值查询，全扫描约 929 μs，二级索引约 4.9 μs；单行持久插入增加一个索引后分配量增加约 43%，耗时中位数约增加 1% 且范围重叠。[Bucket/索引报告及全部样本](../docs/bucket-index-results.md)。可运行 `go test ./sql -run '^$' -bench 'BenchmarkSQLSecondaryIndex' -benchmem` 复现。
+当前版本的五轮对照：2,048 行热数据的等值查询，全扫描约 929 μs，二级索引约 4.9 μs；单行持久插入增加一个索引后分配量增加约 43%，耗时中位数约增加 1% 且范围重叠。[Bucket/索引报告及全部样本](../docs/bucket-index-results.md)。可从仓库根目录运行 `go -C sql test -run '^$' -bench 'BenchmarkSQLSecondaryIndex' -benchmem` 复现。
 
 ## 更多文档
 

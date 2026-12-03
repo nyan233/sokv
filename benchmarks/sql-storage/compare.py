@@ -44,7 +44,7 @@ def main():
         out = Path(tempfile.mkdtemp(prefix='sokv-sql-storage-'))
     print(f'Artifacts: {out}', flush=True)
     env = os.environ.copy()
-    env.update(CGO_ENABLED='0', GOFLAGS='-mod=readonly -buildvcs=false', GOMAXPROCS=str(args.cpu))
+    env.update(CGO_ENABLED='0', GOFLAGS='-mod=readonly -buildvcs=false', GOMAXPROCS=str(args.cpu), GOWORK='off')
     harness = roots['binary'] / 'sql/storage_benchmark_test.go'
     baseline_harness = roots['json'] / 'sql/storage_benchmark_test.go'
     if baseline_harness.exists() and baseline_harness.read_bytes() != harness.read_bytes():
@@ -54,22 +54,28 @@ def main():
     metadata = {'platform': platform.platform(), 'machine': platform.machine(), 'cpu': args.cpu,
                 'rounds': args.rounds, 'operations': args.operations, 'codec_time': args.codec_time, 'suite': args.suite,
                 'harness_sha256': hashlib.sha256(harness.read_bytes()).hexdigest(),
-                'go_version': run(['go', 'version'], roots['binary'], env).strip(), 'variants': {}}
+                'go_version': run(['go', 'version'], roots['binary'] / 'sql', env).strip(), 'variants': {}}
     binaries = {}
     for variant, root in roots.items():
         source_dir = out / 'source' / variant
         source_dir.mkdir(parents=True)
         hashes = {}
-        for src in sorted((root / 'sql').glob('*.go')):
+        sql_dir = root / 'sql'
+        for src in sorted(sql_dir.glob('*.go')):
             shutil.copyfile(src, source_dir / src.name)
             hashes[src.name] = hashlib.sha256(src.read_bytes()).hexdigest()
         for name in ['go.mod', 'go.sum']:
             shutil.copyfile(root / name, source_dir / name)
+        if (sql_dir / 'go.mod').is_file():
+            module_dir = source_dir / 'sql-module'
+            module_dir.mkdir()
+            for name in ['go.mod', 'go.sum']:
+                shutil.copyfile(sql_dir / name, module_dir / name)
         metadata['variants'][variant] = {'root': str(root), 'head': run(['git', 'rev-parse', 'HEAD'], root, env).strip(),
                                          'status': run(['git', 'status', '--short'], root, env), 'sql_source_sha256': hashes}
         binary = out / (variant + ('.exe' if os.name == 'nt' else '.test'))
         print(f'Building {variant}', flush=True)
-        build = run(['go', 'test', '-c', '-o', str(binary), './sql'], root, env)
+        build = run(['go', 'test', '-c', '-o', str(binary), '.'], sql_dir, env)
         (out / f'{variant}-build.log').write_text(build)
         binaries[variant] = binary
     (out / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')

@@ -210,6 +210,67 @@ func TestTransactionsAndSnapshots(t *testing.T) {
 	}
 }
 
+func TestReadWritePools(t *testing.T) {
+	_, kv, _ := open(t)
+	read, write := sokvsql.OpenReadWritePools(kv)
+	t.Cleanup(func() {
+		must(t, read.Close())
+		must(t, write.Close())
+	})
+	exec(t, write, `CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER)`)
+	exec(t, write, `INSERT INTO t VALUES (1, 10)`)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tx, err := write.BeginTx(ctx, nil)
+	must(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `UPDATE t SET n = 20 WHERE id = 1`)
+	must(t, err)
+
+	queued := make(chan error, 1)
+	go func() {
+		_, err := write.ExecContext(ctx, `UPDATE t SET n = n + 1 WHERE id = 1`)
+		queued <- err
+	}()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for write.Stats().WaitCount == 0 {
+		select {
+		case err := <-queued:
+			t.Fatalf("second write bypassed the occupied write connection: %v", err)
+		case <-ctx.Done():
+			t.Fatal("second write did not queue")
+		case <-ticker.C:
+		}
+	}
+
+	var n int64
+	must(t, read.QueryRowContext(ctx, `SELECT n FROM t WHERE id = 1`).Scan(&n))
+	if n != 10 {
+		t.Fatalf("reader saw %d before commit, want 10", n)
+	}
+	must(t, tx.Commit())
+	select {
+	case err := <-queued:
+		must(t, err)
+	case <-ctx.Done():
+		t.Fatal("queued write did not complete")
+	}
+	must(t, read.QueryRowContext(ctx, `SELECT n FROM t WHERE id = 1`).Scan(&n))
+	if n != 21 {
+		t.Fatalf("reader saw %d after both commits, want 21", n)
+	}
+
+	if _, err := read.Exec(`DELETE FROM t`); !errors.Is(err, sokv.ErrReadOnly) {
+		t.Fatalf("read pool Exec returned %v, want ErrReadOnly", err)
+	}
+	readTx := begin(t, read, nil)
+	if _, err := readTx.Exec(`DELETE FROM t`); !errors.Is(err, sokv.ErrReadOnly) {
+		t.Fatalf("read pool transaction returned %v, want ErrReadOnly", err)
+	}
+}
+
 func TestFailureRollsBackWholeTransaction(t *testing.T) {
 	db, _, _ := open(t)
 	exec(t, db, `CREATE TABLE t (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)`)

@@ -1,4 +1,4 @@
-package sokv_test
+package sql_test
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"errors"
 	"math"
 	"os"
-	"os/exec"
+	osexec "os/exec"
 	"slices"
 	"testing"
 	"time"
@@ -171,7 +171,7 @@ func TestBucketSQLCrashUndoAcrossTrees(t *testing.T) {
 	bucketSQLMust(t, raw.Commit())
 	bucketSQLMust(t, db.Close())
 	bucketSQLMust(t, kv.Close())
-	command := exec.Command(os.Args[0], "-test.run=^TestBucketSQLCrashUndoAcrossTrees$", "-test.timeout=60s")
+	command := osexec.Command(os.Args[0], "-test.run=^TestBucketSQLCrashUndoAcrossTrees$", "-test.timeout=60s")
 	command.Env = append(os.Environ(), childEnv+"="+dir)
 	output, err := command.CombinedOutput()
 	if err != nil {
