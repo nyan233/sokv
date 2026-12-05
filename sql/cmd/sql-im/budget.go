@@ -149,7 +149,11 @@ func (g *budgetGuard) rotationReserve(usage diskUsage, unobserved int64) int64 {
 	return g.autoBaseReserve + 2*(usage.WALBytes+g.maintenanceDebt+g.inFlight+unobserved)
 }
 
-const writeMaintenanceBytes = 512 * KiB
+// A send creates at most five versions: two catalog entries, the message,
+// its index entry and the conversation. Bodies are capped at 4 KiB, so each
+// version fits one page. Keep over three times their five full-page freeze
+// images per attempt; rotationReserve additionally reserves a second WAL bank.
+const writeMaintenanceBytes = 128 * KiB
 
 func (g *budgetGuard) performedWrites(n int) {
 	g.mu.Lock()
