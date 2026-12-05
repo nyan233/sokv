@@ -1,0 +1,36 @@
+{
+  "time_utc": "2026-12-05T18:22:30.097389+00:00",
+  "owned_root": "/private/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-im-q7oki_qc",
+  "run_id": "b3db56b0-f911-4b87-af9e-4e03dfbf741c",
+  "authorization": "Continuation of the user-authorized SQL simulation and removal of its temporary files.",
+  "file_count": 101,
+  "logical_bytes_removed": 10324997334,
+  "allocated_bytes_removed": 10325151744,
+  "filesystem_free_before": 256821800960,
+  "archive_sha256": "ff48aa753d0fc1c3f89c5dd55c0e6a7992b341841e53e772e3378b3140783d97",
+  "lsof_open_files": 0,
+  "database_files": [
+    {
+      "path": "db/im.wal",
+      "logical_bytes": 0,
+      "allocated_bytes": 0
+    },
+    {
+      "path": "db/im.data",
+      "logical_bytes": 10235478016,
+      "allocated_bytes": 10235478016
+    },
+    {
+      "path": "db/im.wal.alt",
+      "logical_bytes": 880640,
+      "allocated_bytes": 880640
+    },
+    {
+      "path": "db/im.control",
+      "logical_bytes": 8192,
+      "allocated_bytes": 8192
+    }
+  ],
+  "filesystem_free_after": 267147288576,
+  "removed": true
+}
