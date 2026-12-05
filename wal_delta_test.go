@@ -276,7 +276,7 @@ func TestDeltaRecoveryTornPagesCheckpointAndCLR(t *testing.T) {
 				}
 			}
 			writeDeltaFixture(t, c, records, images)
-			for range 2 {
+			for reopen := range 2 {
 				db := openTest(t, c)
 				reader := beginTest(t, db, true)
 				for i := range 400 {
@@ -297,8 +297,11 @@ func TestDeltaRecoveryTornPagesCheckpointAndCLR(t *testing.T) {
 						}
 					}
 				}
-				if clrs != 13 || deltaCLRs == 0 {
+				if reopen == 0 && (clrs != 13 || deltaCLRs == 0) {
 					t.Fatalf("CLR count=%d delta=%d", clrs, deltaCLRs)
+				}
+				if reopen == 1 && clrs != 0 {
+					t.Fatal("clean restart repeated undo after retiring the CLR history")
 				}
 				must(t, db.Close())
 			}
@@ -449,6 +452,7 @@ func TestDeltaRejectsV05Format(t *testing.T) {
 	f, err := directio.Open(filepath.Join(c.RootDir, "db.control"), 8)
 	must(t, err)
 	must(t, writeAligned(f, storageHeader([]byte("SOKVCT05"), anchor), 0))
+	must(t, writeAligned(f, storageHeader([]byte("SOKVCT05"), anchor), directio.Alignment))
 	must(t, f.Sync())
 	must(t, f.Close())
 	if db, err := Open(c); !errors.Is(err, ErrFormat) {

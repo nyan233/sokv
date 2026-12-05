@@ -563,7 +563,11 @@ func TestTornTailAndInteriorCorruption(t *testing.T) {
 			putTest(t, tx, []byte("safe"), []byte("value"))
 			must(t, tx.Commit())
 			must(t, db.Close())
-			f, e := directio.Open(filepath.Join(c.RootDir, "db.wal"), 32)
+			name := "db.wal"
+			if db.walFiles.anchor.Bank == 1 {
+				name += ".alt"
+			}
+			f, e := directio.Open(filepath.Join(c.RootDir, name), 32)
 			must(t, e)
 			if interior {
 				b := directio.Aligned(4096)

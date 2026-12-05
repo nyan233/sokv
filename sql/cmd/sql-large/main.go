@@ -258,7 +258,7 @@ func runCommand(ctx context.Context, c config, output *events) (err error) {
 		return err
 	}
 	output.emit("opened", map[string]any{"command": c.command, "seconds": time.Since(started).Seconds(),
-		"fixture": j.fixture, "disk": usage, "cache_pages": c.cachePages,
+		"fixture": j.fixture, "disk": usage, "cache_pages": c.cachePages, "sokv": kv.Stats(),
 		"io_workers": instance.Stats().IOWorkers, "queue_depth": instance.Stats().QueueDepth,
 		"gomaxprocs": runtime.GOMAXPROCS(0), "go_version": runtime.Version(), "automatic_vacuum": c.maintenance == "default",
 		"flush_interval_ms": 100, "max_artifact_bytes": c.maxBytes, "minimum_free_bytes": c.minFree})

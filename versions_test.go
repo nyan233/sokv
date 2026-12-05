@@ -86,8 +86,11 @@ func TestPackedVersionRestartRemovesOrphanSlot(t *testing.T) {
 		t.Fatal("fixture must share the live page")
 	}
 	must(t, writer.Commit())
+	// Capture the interrupted-allocation WAL, without a clean Close marker.
+	crash := testConfig(artifactDir(t))
+	writeDeltaFixture(t, crash, walRecords(t, db.wal), nil)
 	must(t, db.Close())
-	db = openTest(t, c)
+	db = openTest(t, crash)
 	p, err := db.tree.loadPage(live >> versionSlotBits)
 	must(t, err)
 	slots, err := versionSlots(p)

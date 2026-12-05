@@ -52,6 +52,7 @@ type checkpoint struct {
 	NextTx, Clock uint64
 	NextPage      uint64
 	FreePages     []uint64
+	Restart       *restartState `json:",omitempty"`
 }
 
 type DB struct {
@@ -65,6 +66,7 @@ type DB struct {
 	walFiles *walFiles
 	// vacuumHook is a crash-test seam, set only before admitting maintenance.
 	vacuumHook    func(string)
+	restartHook   func(string) // close/reopen durability boundaries for crash tests
 	locks         *lockManager
 	checkpointMu  sync.RWMutex
 	maintenanceMu sync.Mutex
@@ -321,10 +323,9 @@ func (db *DB) Close() error {
 		<-db.stopped
 		db.maintenanceMu.Lock()
 		defer db.maintenanceMu.Unlock()
-		db.checkpointMu.Lock()
-		defer db.checkpointMu.Unlock()
 		db.pool.stopCleaner()
-		db.closeErr = errors.Join(db.pool.flush(), db.wal.close(), db.walFiles.close(), db.pool.file.Close())
+		db.closeErr = db.sealRestart()
+		db.closeErr = errors.Join(db.closeErr, db.wal.close(), db.walFiles.close(), db.pool.file.Close())
 		db.stateMu.Lock()
 		db.closeErr = errors.Join(db.closeErr, db.fatal)
 		db.stateMu.Unlock()
@@ -373,6 +374,9 @@ func (db *DB) Stats() Stats {
 }
 
 func (db *DB) recover() error {
+	if restored, err := db.restoreRestart(); restored || err != nil {
+		return err
+	}
 	records := db.wal.metadata()
 	size, e := db.pool.file.Size()
 	if e != nil {

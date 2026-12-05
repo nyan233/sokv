@@ -427,8 +427,8 @@ func TestVacuumTornControlAndMissingPublishedCheckpoint(t *testing.T) {
 		must(t, tx.Commit())
 		_, e := db.Vacuum()
 		must(t, e)
-		bank := db.walFiles.anchor.Bank
 		must(t, db.Close())
+		bank := db.walFiles.anchor.Bank // Close may publish a restart checkpoint.
 		name := "db.wal"
 		if bank == 1 {
 			name += ".alt"
@@ -455,8 +455,8 @@ func TestVacuumTornControlAndMissingPublishedCheckpoint(t *testing.T) {
 		db := openTest(t, c)
 		_, e := db.Vacuum()
 		must(t, e)
-		a := db.walFiles.anchor
 		must(t, db.Close())
+		a := db.walFiles.anchor
 		name := "db.wal"
 		if a.Bank == 1 {
 			name += ".alt"

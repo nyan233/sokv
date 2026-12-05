@@ -12,6 +12,12 @@ import (
 // At most 256 KiB is copied under the final writer barrier. Readers do not take
 // that barrier. The maintenance mutex excludes a second rotation/close.
 func (db *DB) rotateOnline(keep uint64, hook func(string)) error {
+	return db.rotateWAL(keep, hook, false)
+}
+
+// During shutdown all transactions, background maintenance and the cleaner have
+// stopped. Close still uses the same bank-before-control publication protocol.
+func (db *DB) rotateWAL(keep uint64, hook func(string), shutdown bool) error {
 	w, files := db.wal, db.walFiles
 	w.mu.Lock()
 	if keep == w.base {
@@ -78,7 +84,7 @@ func (db *DB) rotateOnline(keep uint64, hook func(string)) error {
 		db.stateMu.Lock()
 		closing, fatal := db.closing, db.fatal
 		db.stateMu.Unlock()
-		if closing {
+		if closing && !shutdown {
 			return ErrClosed
 		}
 		if fatal != nil {
