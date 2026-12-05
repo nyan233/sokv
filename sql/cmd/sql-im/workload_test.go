@@ -54,7 +54,11 @@ func TestIMConcurrentReadersAndWriters(t *testing.T) {
 	id := messageID(c.layout, 2, 51)
 	_, err = tx.ExecContext(ctx, sendSQL, messageArgs(c.layout, id)...)
 	must(t, err)
+	_, err = tx.ExecContext(ctx, `UPDATE messages SET checksum = 0 WHERE id = ?`, messageID(c.layout, 2, 1))
+	must(t, err)
 	readCtx, readCancel := context.WithTimeout(ctx, time.Second)
+	// The same key has an uncommitted checksum change. Its reader must see the
+	// earlier committed value, and finish while the writer still holds its lock.
 	_, readErr := w.execute(readCtx, request{kind: 2, owner: 1, conv: 2, seq: 1})
 	readCancel()
 	must(t, tx.Rollback())
