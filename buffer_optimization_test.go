@@ -1,9 +1,50 @@
 package sokv
 
 import (
+	"bytes"
 	"testing"
 	"time"
 )
+
+func TestEvictedPageViewsRemainImmutable(t *testing.T) {
+	c := testConfig(artifactDir(t))
+	c.BufferPoolPages = 16
+	db := openTest(t, c)
+	defer func() { must(t, db.Close()) }()
+	var ids []uint64
+	var views []*diskPage
+	for i := range 64 {
+		id, err := db.tree.alloc()
+		must(t, err)
+		payload := bytes.Repeat([]byte{byte(i)}, 7000)
+		must(t, db.tree.newPage(&diskPage{kind: pageVersion, id: id, payload: payload}))
+		view, err := db.pool.view(id)
+		must(t, err)
+		ids, views = append(ids, id), append(views, view)
+		if i%8 == 7 {
+			must(t, db.pool.flush())
+		}
+	}
+	for range 2 {
+		for i, id := range ids {
+			view, err := db.pool.view(id)
+			must(t, err)
+			want := bytes.Repeat([]byte{byte(i)}, 7000)
+			if view.id != id || !bytes.Equal(view.payload, want) || !bytes.Equal(views[i].payload, want) {
+				t.Fatalf("eviction or reload changed page %d or its retained view", id)
+			}
+			views = append(views, view) // Retain disk-decoded views across later reuse too.
+		}
+	}
+	for i, view := range views {
+		if !bytes.Equal(view.payload, bytes.Repeat([]byte{byte(i % len(ids))}, 7000)) {
+			t.Fatalf("later refill mutated retained view %d", i)
+		}
+	}
+	if db.Stats().Evictions < 64 {
+		t.Fatal("fixture did not exercise repeated eviction")
+	}
+}
 
 func TestResidentReadersBypassBufferMetadataLock(t *testing.T) {
 	db := openTest(t, testConfig(artifactDir(t)))

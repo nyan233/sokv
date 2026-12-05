@@ -17,14 +17,47 @@ type bucketWriters struct {
 	dropping uint64
 }
 
+type bucketGuard struct {
+	mode bucketLock
+	tree *blinkTree
+}
+
+// Protect shares a transaction-scoped guard with other writers. It rejects
+// exclusive changes committed since Begin (for example a schema change), and any
+// active exclusive guard. Ordinary Get/Scan readers never acquire these guards.
+// Guards are immediate even in optimistic transactions; a conflict dooms the tx.
+func (b *Bucket) Protect() error { return b.protect(bucketShared) }
+
+// ProtectExclusive excludes all other writers in this bucket and descendants
+// until transaction end. It rejects writers committed since Begin, so a protected
+// snapshot scan can safely build an index. Snapshot readers continue unchanged.
+// Concurrent writers/upgrades return ErrConflict rather than waiting or retrying.
+func (b *Bucket) ProtectExclusive() error { return b.protect(bucketExclusive) }
+
+func (b *Bucket) protect(mode bucketLock) error {
+	tx := b.tx
+	tx.mu.Lock()
+	defer tx.mu.Unlock()
+	if err := tx.check(); err != nil {
+		return err
+	}
+	if tx.readOnly {
+		return ErrReadOnly
+	}
+	if _, err := tx.bucketTree(b); err != nil {
+		return err
+	}
+	return tx.guardBucket(b, mode)
+}
+
 // Writers pin their bucket's lifetime and its ancestors until transaction end.
 // Readers use MVCC. A drop conflicts with other writers anywhere below it.
 func (tx *Transaction) guardBucket(b *Bucket, mode bucketLock) error {
-	if b == nil || tx.bucketLocks[b.tree.meta] >= mode {
+	if b == nil || tx.bucketLocks[b.tree.meta].mode >= mode {
 		return nil
 	}
 	var path []*Bucket
-	for parent := b; parent != nil && tx.bucketLocks[parent.tree.meta] < bucketShared; parent = parent.parent {
+	for parent := b; parent != nil && tx.bucketLocks[parent.tree.meta].mode < bucketShared; parent = parent.parent {
 		path = append(path, parent)
 	}
 	if len(path) == 0 {
@@ -35,7 +68,7 @@ func (tx *Transaction) guardBucket(b *Bucket, mode bucketLock) error {
 		if child == b {
 			lock = mode
 		}
-		if !tx.acquireBucket(child.tree.meta, lock) {
+		if !tx.acquireBucket(child.tree, lock) {
 			return tx.fail(ErrConflict)
 		}
 		parent := tx.db.tree
@@ -53,10 +86,14 @@ func (tx *Transaction) guardBucket(b *Bucket, mode bucketLock) error {
 	return nil
 }
 
-func (tx *Transaction) acquireBucket(id uint64, mode bucketLock) bool {
+func (tx *Transaction) acquireBucket(tree *blinkTree, mode bucketLock) bool {
 	db := tx.db
 	db.bucketsMu.Lock()
 	defer db.bucketsMu.Unlock()
+	if tree.lastExclusive.Load() > tx.snapshot || (mode == bucketExclusive && tree.lastWrite.Load() > tx.snapshot) {
+		return false
+	}
+	id := tree.meta
 	if db.bucketWriters == nil {
 		db.bucketWriters = make(map[uint64]*bucketWriters)
 	}
@@ -77,9 +114,9 @@ func (tx *Transaction) acquireBucket(id uint64, mode bucketLock) bool {
 	}
 	state.writers[tx.id] = struct{}{}
 	if tx.bucketLocks == nil {
-		tx.bucketLocks = make(map[uint64]bucketLock)
+		tx.bucketLocks = make(map[uint64]bucketGuard)
 	}
-	tx.bucketLocks[id] = mode
+	tx.bucketLocks[id] = bucketGuard{mode: mode, tree: tree}
 	return true
 }
 
@@ -92,7 +129,7 @@ func (tx *Transaction) releaseBucketLocks() {
 	defer db.bucketsMu.Unlock()
 	for id, lock := range tx.bucketLocks {
 		state := db.bucketWriters[id]
-		if lock == bucketExclusive {
+		if lock.mode == bucketExclusive {
 			state.dropping = 0
 		}
 		delete(state.writers, tx.id)

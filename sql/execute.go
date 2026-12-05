@@ -262,11 +262,14 @@ func (v *vm) create() error {
 }
 
 func (v *vm) dropTable() error {
-	_, _, err := loadTable(v.tx, v.p.table, true)
+	_, table, err := loadTable(v.tx, v.p.table, true)
 	if v.p.conditional && errors.Is(err, ErrTableNotFound) {
 		return nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := table.ProtectExclusive(); err != nil {
 		return err
 	}
 	if err := v.tx.DeleteBucket(tableBucketName(v.p.table)); err != nil {
@@ -277,6 +280,9 @@ func (v *vm) dropTable() error {
 }
 
 func (v *vm) createIndex() error {
+	if err := v.table.ProtectExclusive(); err != nil {
+		return err
+	}
 	definition := v.p.indexes[0]
 	if v.schema.findIndex(definition.name) >= 0 {
 		if v.p.conditional {
@@ -323,6 +329,9 @@ func (v *vm) createIndex() error {
 }
 
 func (v *vm) dropIndex() error {
+	if err := v.table.ProtectExclusive(); err != nil {
+		return err
+	}
 	name := v.p.indexes[0].name
 	ordinal := v.schema.findIndex(name)
 	if ordinal < 0 {

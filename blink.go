@@ -13,10 +13,14 @@ import (
 // modifications are redo-only system actions; record locks never latch a page.
 type blinkTree struct {
 	*treeStorage
-	meta    uint64
-	root    atomic.Uint64
-	splits  sync.Mutex // structural changes only; ordinary readers/writers remain concurrent
-	compare func([]byte, []byte) int
+	meta uint64
+	root atomic.Uint64
+	// Guard epochs only cover transactions in this open DB. After recovery every
+	// new snapshot includes all recovered commits, so these need no disk format.
+	lastWrite     atomic.Uint64
+	lastExclusive atomic.Uint64
+	splits        sync.Mutex // structural changes only; ordinary readers/writers remain concurrent
+	compare       func([]byte, []byte) int
 }
 
 // Trees within one database share physical pages and the packed-version allocator.

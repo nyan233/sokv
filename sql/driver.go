@@ -2,7 +2,8 @@
 // Use database/sql.OpenDB(NewConnector(kv)) or OpenReadWritePools(kv).
 // The caller retains ownership of kv.
 // Transactions use begin-time MVCC snapshots and see their own writes. SQL
-// writers coordinate per table. An execution error aborts the entire transaction;
+// writers lock row/index keys and share schema guards; DDL excludes table writers.
+// An execution error aborts the entire transaction;
 // there are no implicit retries or statement savepoints. See README.md for the
 // supported SQL grammar and isolation limitations.
 package sql

@@ -1,0 +1,20 @@
+{
+  "owned_root": "/private/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-im-opt-3jh28xcc",
+  "ownership": {
+    "task": "im-concurrency-optimize",
+    "uuid": "956a96cb-d2c8-46d1-be3b-5a23d064a455",
+    "owned_root": "/private/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-im-opt-3jh28xcc",
+    "run_id": "956a96cb-d2c8-46d1-be3b-5a23d064a455"
+  },
+  "archive_sha256": "d7db6265d194d82fc8d1f1fe2e282b032d54dfa51d0b65e4ce814c28de8482bd",
+  "archived_members": 344,
+  "files": 702,
+  "logical_bytes": 28109684065,
+  "allocated_bytes_sum_including_shared_clone_extents": 28110585856,
+  "available_before": 264375648256,
+  "lsof_returncode": 1,
+  "authorization": "Continuation of user-requested SQL simulation and deletion of its temporary files",
+  "time_utc": "2026-12-05T18:59:08.625680+00:00",
+  "root_exists": false,
+  "available_after": 266857299968
+}

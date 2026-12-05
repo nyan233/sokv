@@ -75,6 +75,12 @@ return err // 由外层决定 Commit / Rollback
 
 索引语法、查询计划和限制见 [SQL 使用指南](../sql/README.md) 与 [SQL 设计](sql-design.md)，实测见 [Bucket/索引性能报告](bucket-index-results.md)。Bucket 本身只提供有序 KV：用原生 KV 接口自行维护索引时，应把数据和索引放进同一事务。
 
+## 保护范围写入
+
+`bucket.Protect()` 共享保护 Bucket 和祖先，允许其他普通写事务并行；`bucket.ProtectExclusive()` 独占保护整个子树的写权限，可用于构建依赖完整快照的辅助索引。两者持续到事务结束，不阻塞普通快照读。普通 Put/Delete/GetForUpdate 已自动持有共享保护。
+
+独占保护拒绝其他活动写事务，以及 Begin 后在子树中提交的写入；共享保护拒绝 Begin 后的独占变更。冲突返回 `ErrConflict` 并使当前事务失效，升级保护不会等待。即使事务使用 Optimistic，这些范围保护也在调用时获取。保护不自动登记普通 Get/Scan 的读集，不能据此宣称所有事务都可串行化。
+
 ## 格式
 
 Bucket 使用 v07 磁盘格式：版本记录区分普通值与子树描述符，WAL 的逻辑撤销记录携带树身份。v06 及更早格式不能直接打开，也没有自动迁移。旧格式说明和性能报告作为历史记录保留；不要用旧版程序打开 v07 文件。

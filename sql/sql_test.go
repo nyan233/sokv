@@ -329,10 +329,8 @@ func TestConcurrentWritersAndDDL(t *testing.T) {
 	exec(t, second, `INSERT INTO b VALUES (1)`)
 	must(t, second.Commit()) // Different tables progress while first is still open.
 	young := begin(t, other, nil)
-	if _, err := young.Exec(`INSERT INTO a VALUES (2)`); !errors.Is(err, sokv.ErrConflict) {
-		t.Fatalf("same table: %v", err)
-	}
-	must(t, young.Rollback())
+	exec(t, young, `INSERT INTO a VALUES (2)`)
+	must(t, young.Commit()) // Disjoint keys in the same table also progress.
 	must(t, first.Commit())
 	stale := begin(t, db, nil)
 	exec(t, other, `INSERT INTO a VALUES (3)`)
@@ -346,7 +344,7 @@ func TestConcurrentWritersAndDDL(t *testing.T) {
 	exec(t, dropper, `CREATE TABLE a (id INTEGER PRIMARY KEY)`)
 	exec(t, dropper, `INSERT INTO a VALUES (9)`)
 	must(t, dropper.Commit())
-	if count(t, reader, "a") != 2 || count(t, db, "a") != 1 {
+	if count(t, reader, "a") != 3 || count(t, db, "a") != 1 {
 		t.Fatal("drop/recreate broke MVCC")
 	}
 	must(t, reader.Rollback())
@@ -365,7 +363,7 @@ func TestConcurrentWritersAndDDL(t *testing.T) {
 	}
 }
 
-func TestCancellationWhileWaitingForTable(t *testing.T) {
+func TestCancellationWhileWaitingForRecord(t *testing.T) {
 	db, _, _ := open(t)
 	exec(t, db, `CREATE TABLE a (id INTEGER PRIMARY KEY)`)
 	exec(t, db, `CREATE TABLE b (id INTEGER PRIMARY KEY)`)
@@ -376,7 +374,7 @@ func TestCancellationWhileWaitingForTable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := older.ExecContext(ctx, `INSERT INTO a VALUES (2)`)
+	_, err := older.ExecContext(ctx, `INSERT INTO a VALUES (1)`)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
@@ -390,7 +388,7 @@ func TestCancellationWhileWaitingForTable(t *testing.T) {
 	if count(t, db, "a") != 1 || count(t, db, "b") != 0 {
 		t.Fatal("cancellation leaked writes")
 	}
-	exec(t, db, `INSERT INTO b VALUES (2)`) // Aborted transaction released its other table lock.
+	exec(t, db, `INSERT INTO b VALUES (1)`) // Aborted transaction released its other record lock.
 }
 
 func TestExpressionsAndNull(t *testing.T) {

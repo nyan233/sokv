@@ -112,6 +112,7 @@ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
 		return nil, ErrCorrupt
 	}
 	for {
+		var data []byte
 		p.mu.Lock()
 		if p.cleanErr != nil {
 			err := p.cleanErr
@@ -181,16 +182,26 @@ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
 			// Only durably clean frames are removed. Dirty frames stay mapped
 			// while their owning file's cleaner writes a batch and forces once.
 			p.removeLocked(victim)
+			// No pins/loading/dirty work can still use the raw bytes. Readers
+			// retain separately owned immutable decoded images, never this buffer.
+			data = victim.data
 			victim.owner.evictions++
 			p.notifyLocked()
 		}
 		p.misses++
 		ready := make(chan struct{})
-		f := &frame{owner: p, clockSlot: len(p.clock), id: id, data: directio.Aligned(PageSize), pins: 1, loading: ready}
+		f := &frame{owner: p, clockSlot: len(p.clock), id: id, pins: 1, loading: ready}
 		f.referenced.Store(true)
 		p.frames[id] = f
 		p.clock = append(p.clock, f)
 		p.mu.Unlock()
+		// Reserve the frame first, then allocate outside the instance cache lock.
+		// Other pins wait on ready; cleaners skip loading frames. Reused buffers
+		// are overwritten by the complete ReadAt or logPage image before use.
+		if data == nil {
+			data = directio.Aligned(PageSize)
+		}
+		f.data = data
 		var err error
 		if !create {
 			var n int

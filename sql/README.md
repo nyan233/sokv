@@ -62,7 +62,7 @@ defer read.Close()
 defer write.Close()
 ```
 
-单写排队适用于通过这个写池提交的请求。应用需要跨表并发写入时，可以继续用 `sql.OpenDB(sokvsql.NewConnector(kv))`。
+单写排队适用于通过这个写池提交的请求。应用需要并发写入时，可设置 `write.SetMaxOpenConns(n)`，或使用 `sql.OpenDB(sokvsql.NewConnector(kv))`；同表不同记录也能并发写。
 
 ## 支持范围
 
@@ -70,7 +70,7 @@ defer write.Close()
 - `INNER JOIN`、`LEFT JOIN`、`RIGHT JOIN`、`CROSS JOIN`、逗号分隔的多表 `FROM`，支持表别名和 `alias.column`、`alias.*`。
 - `GROUP BY`，以及 `COUNT(*)`、`COUNT(expr)`、`SUM`、`AVG`、`MIN`、`MAX`。分组结果可按聚合表达式或投影别名排序。
 - `INTEGER`、`REAL`、`TEXT`、`BOOLEAN`、`BLOB`，支持单列主键、二级索引、`UNIQUE`、`NOT NULL` 和常量默认值。
-- Begin 快照及事务内读到自己的写入；不同表可并发写，同表写事务串行。
+- Begin 快照及事务内读到自己的写入；同表不同记录可并发写，同一行/唯一索引键可能冲突。DDL 独占表的写权限，普通快照读继续。
 
 主键等值查询直接查表 Bucket。二级索引支持最左等值前缀和下一列的范围查找，例如 `EXPLAIN SELECT id FROM users WHERE name = ?` 返回 `index range` 和 `users_name`。DML 在同一事务维护索引，建索引时回填现有行。复杂谓词和混合数值比较的回退条件见[查询计划](../docs/sql-design.md#查询计划)。
 

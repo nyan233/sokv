@@ -86,10 +86,10 @@ JOIN 的各表使用同一事务快照。未限定的列名须在当前范围内
 
 - `LevelDefault` 和 `LevelSnapshot` 均映射到 sokv 的 Begin 快照，事务能读到自己的未提交写入。支持 `ReadOnly`。其他隔离级别返回 `ErrUnsupported`，不会静默降级。
 - 普通 SELECT 通过 MVCC 读取 Begin 时的表结构、行和索引，其他事务可以同时修改或重建表及索引。
-- **表级悲观写保护**在执行 DDL/DML 时锁定每表的 catalog 键，锁持续到事务结束。不同表可并发写，写入同一表的事务串行执行。
-- 重写 catalog 即使字节未变化也生成新 MVCC 版本。旧快照尝试写入已变更的表会返回 `sokv.ErrConflict`，因此范围修改和 CREATE INDEX 回填能看到此前已提交的行。零行 DML 同样推进版本。
-- 等待锁沿用 KV 的 wait-die 策略，锁等待支持 context 取消。悲观保护仍可能因锁竞争或快照过旧报冲突，调用方决定是否另开事务，库不会自动重放业务逻辑。
-- 普通读取不登记跨表依赖，**不保证 SQL Serializable**；涉及跨表业务不变量时仍可能发生写倾斜。暂未提供 SQL `FOR UPDATE` 或可选乐观策略。
+- **DML 共享表结构保护**：同一张表的不同记录可以并发写。普通 DML 不再锁定或重写 catalog，只对实际写入的行键、索引键使用底层悲观锁。SELECT 仍直接读取 MVCC 快照。
+- **DDL 独占保护**：DROP TABLE、CREATE/DROP INDEX 独占表 Bucket 及其子树的写权限，持续到事务结束；与已有写事务冲突时返回 `sokv.ErrConflict`，读事务继续。DDL 若发现 Begin 后该表有其他已提交写入，也返回冲突，防止索引回填漏行。旧快照的 DML 同样不能跨越已提交的 DDL。
+- 行/索引键等待沿用 KV 的 wait-die 策略，支持 context 取消；Bucket 保护和共享转独占直接返回冲突。调用方决定是否另开事务，库不会自动重放业务逻辑。
+- 范围 UPDATE/DELETE 操作 Begin 快照中的候选行，不包含 Begin 后插入的行；对实际改写的行检查写冲突。普通读取不登记读集或范围依赖，**不保证 SQL Serializable**，同表或跨表业务不变量都可能发生写倾斜。暂未提供 SQL `FOR UPDATE` 或可选乐观策略。
 
 驱动开始执行一条语句后，解析/绑定、查询、约束、存储或 context 错误会回滚**整个显式事务**，包括此前成功的语句；后续操作返回 `ErrTxAborted`，直到调用方 Commit/Rollback 结束它。失败事务的 Commit 返回错误，Rollback 完成清理。自动提交的多行语句也具有整体原子性，不保留前半部分。尚未到达驱动的 `database/sql` 参数转换/参数数量错误、Prepare 错误，以及调用方 `Rows.Scan` 转换错误不触发这一策略。
 
@@ -121,7 +121,17 @@ JOIN 的各表使用同一事务快照。未限定的列名须在当前范围内
 
 表结构、行、索引和回填全部进入同一个底层事务。持久化、MVCC、撤销、恢复和回收均由 KV 引擎负责，使用同一份 WAL。正常重开和异常进程退出后的恢复均有标准接口测试。
 
-全量结果物化和表级写保护会影响 SQL 吞吐。当前索引查找和维护开销使用 `BenchmarkSQLSecondaryIndex` 测量。引入 Bucket 之前的二进制格式和 JSON 对比见[压测说明](../benchmarks/sql-storage/README.md)及[性能报告](sql-storage-results.md)。
+全量结果物化、索引逐行回表和同一行/索引键的写冲突会影响 SQL 吞吐。当前索引查找和维护开销使用 `BenchmarkSQLSecondaryIndex` 测量。引入 Bucket 之前的二进制格式和 JSON 对比见[压测说明](../benchmarks/sql-storage/README.md)及[性能报告](sql-storage-results.md)。
+
+## 表结构保护与提交发布
+
+SQL 使用 `Bucket.Protect()` 共享保护、`Bucket.ProtectExclusive()` 独占保护；它们属于 KV DB 实例而不是某个 SQL Connector，因此多个连接池也遵守同一套规则。普通 Bucket 写入自动保护本 Bucket 和祖先，索引子 Bucket 的写入也会被表的独占保护覆盖。SQL 保留原有 catalog 格式，原生 KV 不应直接修改 SQL 的保留命名空间。
+
+每棵树在内存中记录最后一次受保护提交、最后一次独占提交的时间戳。成功提交在 `stateMu` 内推进时钟、发布这两个时间戳和 MVCC 状态，然后释放保护。共享保护拒绝快照之后的独占变更；独占保护还拒绝快照之后的共享写入，以及任何其他尚未结束的写事务。失败、回滚和结果不确定的事务不发布成功时间戳。只读事务不获取这些保护。
+
+时间戳无需额外 WAL 或磁盘格式：关闭/恢复之后没有跨越重开的活动快照，新的 Begin 已包含恢复完成的提交。树对象在整个打开期间唯一存在，只有无人能够引用被删除 Bucket 时才回收，避免淘汰页缓存丢失保护历史。DML 不再为无变化的 schema 生成 MVCC/WAL 版本。
+
+[IM 并发优化与对照测试](im-sql-optimization.md) 记录性能与验证边界。单连接 `OpenReadWritePools` 写池仍是显式限流用法；需要并发写时可调用 `write.SetMaxOpenConns(n)`，或直接使用 `sql.OpenDB(NewConnector(kv))`。
 
 运行验证：
 

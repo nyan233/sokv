@@ -113,18 +113,11 @@ func appendOrderedInt(key []byte, value int64) []byte {
 	return binary.BigEndian.AppendUint64(key, uint64(value)^(uint64(1)<<63))
 }
 
-// Every writer locks AND versions the catalog entry. The version change rejects
-// stale snapshots before a range mutation (including DROP) can miss newer rows.
+// DML shares a bucket guard; only DDL takes the exclusive guard. Its commit epoch
+// rejects stale schemas without rewriting/locking the catalog on every row write.
 func loadTable(tx *sokv.Transaction, table string, write bool) (*schema, *sokv.Bucket, error) {
 	key := catalogKey(table)
-	var data []byte
-	var found bool
-	var err error
-	if write {
-		data, found, err = tx.GetForUpdate(key)
-	} else {
-		data, found, err = tx.Get(key)
-	}
+	data, found, err := tx.Get(key)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -135,17 +128,17 @@ func loadTable(tx *sokv.Transaction, table string, write bool) (*schema, *sokv.B
 	if err != nil {
 		return nil, nil, err
 	}
-	if write {
-		if _, err = tx.Put(key, data); err != nil {
-			return nil, nil, err
-		}
-	}
 	bucket, err := tx.Bucket(tableBucketName(table))
 	if err != nil {
 		return nil, nil, err
 	}
 	if bucket == nil {
 		return nil, nil, fmt.Errorf("%w: SQL table %q is missing its bucket", sokv.ErrCorrupt, table)
+	}
+	if write {
+		if err := bucket.Protect(); err != nil {
+			return nil, nil, err
+		}
 	}
 	return s, bucket, nil
 }

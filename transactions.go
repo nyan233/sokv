@@ -46,7 +46,7 @@ type Transaction struct {
 	concurrency      ConcurrencyMode
 	pending          map[recordKey]pendingWrite
 	protected        map[recordKey]struct{}
-	bucketLocks      map[uint64]bucketLock
+	bucketLocks      map[uint64]bucketGuard
 	deletedTrees     map[uint64]bool
 	// commitHook is a test seam installed before the transaction is used.
 	commitHook func(string)
@@ -441,6 +441,14 @@ func (tx *Transaction) finish(state string, stamp uint64) {
 	if state == "committed" && !tx.readOnly && tx.last != 0 {
 		tx.db.clock++
 		stamp = tx.db.clock
+		// Publish before the new snapshot clock becomes observable and before
+		// releasing guards. Keeping this under stateMu also orders concurrent stamps.
+		for _, guard := range tx.bucketLocks {
+			guard.tree.lastWrite.Store(stamp)
+			if guard.mode == bucketExclusive {
+				guard.tree.lastExclusive.Store(stamp)
+			}
+		}
 	}
 	if tx.readOnly || tx.last == 0 {
 		delete(tx.db.states, tx.id)
