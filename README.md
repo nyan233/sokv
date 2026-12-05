@@ -114,7 +114,9 @@ Bucket 句柄只在所属事务内有效，新事务需要重新打开。普通�
 | 80% 热点 + 20% 全域 | 427.7 | 869.0 |
 | 全域随机 | 350.1 | 817.3 |
 
-Apple M1 Pro / macOS，每轮预热 5 秒、测量 30 秒；目标 75% 读、25% 写，保留默认后台维护。数据库打开耗时约 7.9 分钟，64 GiB 装载后维护约 6.6 分钟，需与前台吞吐一起评估。[延迟、波动、数据规模与完整测试条件](docs/sql-large-results.md) · [复现方法](benchmarks/sql-large/README.md)。
+Apple M1 Pro / macOS，每轮预热 5 秒、测量 30 秒；目标 75% 读、25% 写，保留默认后台维护。以上为 `8fb918d` 基线，64 GiB 装载后的一次 Vacuum 约 6.6 分钟。[延迟、波动、数据规模与完整测试条件](docs/sql-large-results.md) · [复现方法](benchmarks/sql-large/README.md)。
+
+**启动优化**：同一份 64 GiB SQL 库，正常关闭后的打开从旧版 **474.6 秒**降到新版 **60.9 毫秒**（新版三次中位数）。旧库首次打开或异常退出仍走完整恢复。[对照数据、适用条件与验证](docs/fast-open-results.md)。
 
 历史 YCSB 纯读基线（Workload C），单位 ops/s，三轮中位数：
 
