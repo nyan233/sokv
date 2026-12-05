@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -60,6 +61,9 @@ func TestLoadJournalRecoversTornCommit(t *testing.T) {
 }
 
 func TestBudgetIncludesEveryArtifactAndConcurrentReservations(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("the benchmark filesystem budget supports macOS and Linux")
+	}
 	root := harnessDir(t)
 	data := filepath.Join(root, "data")
 	harnessMust(t, os.Mkdir(data, 0700))

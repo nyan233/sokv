@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -21,13 +22,17 @@ func must(t *testing.T, err error) {
 }
 
 func TestIMConcurrentReadersAndWriters(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("the benchmark filesystem budget supports macOS and Linux")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	root, err := os.MkdirTemp(os.Getenv("SOKV_IM_TEST_ROOT"), "fixture-")
 	must(t, err)
 	t.Log(root)
 	c := config{root: root, dir: root, layout: layout{Owners: 4, Contacts: 12, Conversations: 2, Messages: 50}, batch: 32, vacuumRows: 1000, retries: 16, locality: "hot"}
-	g := &budgetGuard{root: root, dir: root, name: "im", cap: hardCapBytes, minFree: minFreeBytes, shutdownReserve: 64 * MiB}
+	// The tiny correctness fixture does not need the large run's 32 GiB reserve.
+	g := &budgetGuard{root: root, dir: root, name: "im", cap: hardCapBytes, shutdownReserve: 64 * MiB}
 	e := &events{encoder: json.NewEncoder(io.Discard)}
 	instance, err := sokv.NewInstance(sokv.InstanceConfig{BufferPoolPages: 256, IOWorkers: 2})
 	must(t, err)
