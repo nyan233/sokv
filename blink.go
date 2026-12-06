@@ -307,7 +307,9 @@ type keyHead struct {
 	head uint64
 }
 
-func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) {
+func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) { return t.scanLimit(start, end, 0) }
+
+func (t *blinkTree) scanLimit(start, end []byte, limit int) ([]keyHead, error) {
 	p, err := t.seek(start)
 	if err != nil {
 		return nil, err
@@ -323,6 +325,9 @@ func (t *blinkTree) scan(start, end []byte) ([]keyHead, error) {
 				return out, nil
 			}
 			out = append(out, keyHead{bytes.Clone(key), p.refs[i]})
+			if limit > 0 && len(out) >= limit {
+				return out, nil
+			}
 			previous = key
 		}
 		if p.right == 0 {
