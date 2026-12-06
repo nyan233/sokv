@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/nyan233/sokv"
 )
@@ -14,6 +15,7 @@ type filterTerm struct {
 	column   string
 	op       scalarOpcode
 	constant []scalarInstruction
+	choices  [][]scalarInstruction
 }
 
 // Only narrow the candidate set if every WHERE term is a simple comparison
@@ -21,6 +23,22 @@ type filterTerm struct {
 // expression with potentially failing arithmetic would hide errors.
 func indexTerms(terms []filterTerm, code []scalarInstruction) ([]filterTerm, bool) {
 	op := code[len(code)-1].op
+	if op == scalarIn || op == scalarNotIn {
+		end := len(code) - 1
+		choices := make([][]scalarInstruction, code[end].slot)
+		for i := len(choices) - 1; i >= 0; i-- {
+			start := operandStart(code[:end])
+			part := code[start:end]
+			if len(part) < 1 || len(part) > 2 || part[0].op > pushParameter || len(part) == 2 && part[1].op != scalarPositive && part[1].op != scalarNegative {
+				return nil, false
+			}
+			choices[i], end = part, start
+		}
+		if end != 1 || code[0].op != pushColumn {
+			return nil, false
+		}
+		return append(terms, filterTerm{column: code[0].name, op: op, choices: choices}), true
+	}
 	if len(code) == 2 && code[0].op == pushColumn && (op == scalarIsNull || op == scalarIsNotNull) {
 		return append(terms, filterTerm{column: code[0].name, op: op}), true
 	}
@@ -56,7 +74,7 @@ func indexTerms(terms []filterTerm, code []scalarInstruction) ([]filterTerm, boo
 	if len(right) == 2 && right[1].op != scalarPositive && right[1].op != scalarNegative {
 		return nil, false
 	}
-	return append(terms, filterTerm{left[0].name, op, right}), true
+	return append(terms, filterTerm{column: left[0].name, op: op, constant: right}), true
 }
 
 // A postfix operand ends at the last instruction and is complete when its
@@ -67,6 +85,8 @@ func operandStart(code []scalarInstruction) int {
 		switch {
 		case code[i].op <= pushColumn:
 			needed--
+		case code[i].op == scalarIn || code[i].op == scalarNotIn:
+			needed += code[i].slot
 		case code[i].op >= scalarAnd:
 			needed++
 		}
@@ -99,6 +119,8 @@ func valueKind(v driver.Value) string {
 		return "BLOB"
 	case bool:
 		return "BOOLEAN"
+	case time.Time:
+		return "TIMESTAMP"
 	}
 	return ""
 }
@@ -114,6 +136,21 @@ func (v *vm) comparisonBounds() map[int]columnBounds {
 		switch term.op {
 		case scalarIsNull:
 			bound.equal = comparisonBound{set: true}
+		case scalarIn, scalarNotIn:
+			kind := v.schema.Columns[ordinal].Kind
+			for _, code := range term.choices {
+				value, err := (evaluation{args: v.args}).eval(&expression{code: code, stack: 1})
+				if err != nil {
+					return nil
+				}
+				if value == nil {
+					continue
+				}
+				if _, ok := indexComparisonValue(kind, value); !ok && !(numericKind(kind) && numericKind(valueKind(value))) {
+					return nil
+				}
+			}
+			continue
 		case scalarIsNotNull:
 			continue
 		default:
@@ -126,7 +163,9 @@ func (v *vm) comparisonBounds() map[int]columnBounds {
 				continue
 			}
 			kind := v.schema.Columns[ordinal].Kind
-			if got := valueKind(value); got != kind {
+			converted, compatible := indexComparisonValue(kind, value)
+			if !compatible {
+				got := valueKind(value)
 				if got == "INTEGER" && kind == "REAL" || got == "REAL" && kind == "INTEGER" {
 					// The VM compares mixed numbers exactly. Encoding the
 					// bound as the column's type could round across a key.
@@ -134,6 +173,7 @@ func (v *vm) comparisonBounds() map[int]columnBounds {
 				}
 				return nil
 			}
+			value = converted
 			switch term.op {
 			case scalarEqual:
 				bound.equal = comparisonBound{value: value, inclusive: true, set: true}
@@ -164,6 +204,7 @@ type accessPath struct {
 	lookup     []byte
 	score      int
 	empty      bool
+	paths      []accessPath
 }
 
 func (v *vm) accessPath() accessPath {
@@ -171,6 +212,62 @@ func (v *vm) accessPath() accessPath {
 		return accessPath{}
 	}
 	bounds := v.comparisonBounds()
+	if bounds == nil {
+		return accessPath{}
+	}
+	for _, term := range v.p.terms {
+		if term.op != scalarIn {
+			continue
+		}
+		ordinal, err := v.schema.index(term.column)
+		if err != nil {
+			continue
+		}
+		paths := make([]accessPath, 0, len(term.choices))
+		usable := true
+		for _, code := range term.choices {
+			value, err := (evaluation{args: v.args}).eval(&expression{code: code, stack: 1})
+			if err != nil {
+				usable = false
+				break
+			}
+			if value == nil {
+				continue
+			}
+			converted, ok := indexComparisonValue(v.schema.Columns[ordinal].Kind, value)
+			if !ok {
+				usable = false
+				break
+			}
+			value = converted
+			b := make(map[int]columnBounds, len(bounds)+1)
+			for k, v := range bounds {
+				b[k] = v
+			}
+			bound := b[ordinal]
+			bound.equal = comparisonBound{value: value, set: true, inclusive: true}
+			b[ordinal] = bound
+			path := primaryPath(b[v.schema.Primary])
+			if path.lookup == nil && !path.empty {
+				for i := range v.schema.Indexes {
+					if next := secondaryPath(&v.schema.Indexes[i], b); next.score > path.score {
+						path = next
+					}
+				}
+			}
+			if !path.empty && path.lookup == nil && path.score == 0 {
+				usable = false
+				break
+			}
+			paths = append(paths, path)
+		}
+		if usable {
+			if len(paths) == 0 {
+				return accessPath{empty: true}
+			}
+			return accessPath{paths: paths}
+		}
+	}
 	primary := primaryPath(bounds[v.schema.Primary])
 	if primary.lookup != nil || primary.empty {
 		return primary
@@ -316,6 +413,27 @@ func afterRowKey(key []byte) []byte {
 }
 
 func (p accessPath) read(ctx context.Context, table *sokv.Bucket, s *schema) ([]storedRow, error) {
+	if len(p.paths) > 0 {
+		var rows []storedRow
+		seen := make(map[string]bool)
+		for _, path := range p.paths {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			found, err := path.read(ctx, table, s)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range found {
+				if !seen[string(row.key)] {
+					seen[string(row.key)] = true
+					rows = append(rows, row)
+				}
+			}
+		}
+		slices.SortFunc(rows, func(a, b storedRow) int { return bytes.Compare(a.key, b.key) })
+		return rows, nil
+	}
 	if p.empty || p.end != nil && bytes.Compare(p.start, p.end) >= 0 {
 		return nil, nil
 	}
@@ -392,6 +510,11 @@ func (v *vm) explain() {
 	} else if v.table != nil {
 		path := v.accessPath()
 		switch {
+		case len(path.paths) > 0:
+			access, name = "primary multi lookup", "PRIMARY"
+			if index := path.paths[0].index; index != nil {
+				access, name = "index multi lookup", index.name
+			}
 		case path.empty:
 			access = "empty"
 		case path.index != nil:
@@ -410,4 +533,14 @@ func (v *vm) explain() {
 	}
 	v.result.columns = []string{"access", "index"}
 	v.result.rows = [][]driver.Value{{access, name}}
+}
+
+// Time literals compare as UTC instants. DATE uses the same ordered encoding;
+// do not truncate bounds, which would change inequalities against midday.
+func indexComparisonValue(kind string, value driver.Value) (driver.Value, bool) {
+	if kind == "TIMESTAMP" || kind == "DATE" {
+		t, err := normalizeTime(value, false)
+		return t, err == nil
+	}
+	return value, valueKind(value) == kind
 }

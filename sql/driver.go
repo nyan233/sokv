@@ -20,6 +20,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/nyan233/sokv"
 )
@@ -191,6 +192,12 @@ func bind(st *program, values []driver.NamedValue) ([]driver.Value, error) {
 				return nil, fmt.Errorf("%w: non-finite REAL parameter", ErrConstraint)
 			}
 			args[i] = value
+		case time.Time:
+			normalized, err := normalizeTime(value, false)
+			if err != nil {
+				return nil, err
+			}
+			args[i] = normalized
 		case []byte:
 			if value != nil {
 				args[i] = bytes.Clone(value)
@@ -362,9 +369,6 @@ type result struct {
 }
 
 func (r result) LastInsertId() (int64, error) {
-	if r.insertID == 0 {
-		return 0, fmt.Errorf("%w: this statement generated no ID", ErrUnsupported)
-	}
 	return r.insertID, nil
 }
 func (r result) RowsAffected() (int64, error) { return r.affected, nil }

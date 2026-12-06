@@ -1,0 +1,30 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv/sql
+cpu: Apple M1 Pro
+BenchmarkSQLMembership/PrimaryIN-10         	      20	      9902 ns/op	    7267 B/op	     153 allocs/op
+--- BENCH: BenchmarkSQLMembership/PrimaryIN-10
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1051651455
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2463141186
+BenchmarkSQLMembership/PrimaryIN-10         	      20	      9775 ns/op	    7265 B/op	     153 allocs/op
+--- BENCH: BenchmarkSQLMembership/PrimaryIN-10
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2155979536
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-4278466599
+BenchmarkSQLMembership/PrimaryIN-10         	      20	     10498 ns/op	    7268 B/op	     153 allocs/op
+--- BENCH: BenchmarkSQLMembership/PrimaryIN-10
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2313591573
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1779951322
+BenchmarkSQLMembership/EquivalentOR-10      	      20	  11518973 ns/op	 5609046 B/op	   99078 allocs/op
+--- BENCH: BenchmarkSQLMembership/EquivalentOR-10
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2359097258
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-3741354352
+BenchmarkSQLMembership/EquivalentOR-10      	      20	  11402596 ns/op	 5759218 B/op	  100101 allocs/op
+--- BENCH: BenchmarkSQLMembership/EquivalentOR-10
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1916945645
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1063207763
+BenchmarkSQLMembership/EquivalentOR-10      	      20	  10213240 ns/op	 5609292 B/op	   99079 allocs/op
+--- BENCH: BenchmarkSQLMembership/EquivalentOR-10
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2338157100
+    membership_benchmark_test.go:18: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-950687395
+PASS
+ok  	github.com/nyan233/sokv/sql	4.002s

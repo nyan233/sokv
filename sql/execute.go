@@ -97,6 +97,21 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, table *sokv.Bucket, s
 	if err != nil {
 		return result{}, err
 	}
+	for _, a := range st.upsert {
+		if _, err := s.index(a.name); err != nil {
+			return result{}, err
+		}
+		if err := validateExpr(a.expr, s); err != nil {
+			return result{}, err
+		}
+	}
+	seenAssignments := make(map[string]bool)
+	for _, a := range st.upsert {
+		if seenAssignments[a.name] {
+			return result{}, fmt.Errorf("%w: duplicate assignment %s", ErrConstraint, a.name)
+		}
+		seenAssignments[a.name] = true
+	}
 	var out result
 	for _, exprs := range st.values {
 		if err := ctx.Err(); err != nil {
@@ -119,15 +134,14 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, table *sokv.Bucket, s
 			}
 			row[targets[i]] = v
 		}
+		generated := false
 		if counter != nil {
-			id, generated, err := counter.insert(row[s.Primary])
+			id, auto, err := counter.insert(row[s.Primary])
 			if err != nil {
 				return result{}, err
 			}
 			row[s.Primary] = id
-			if generated && out.insertID == 0 {
-				out.insertID = id
-			}
+			generated = auto
 		}
 		data, err := encodeRow(s, row)
 		if err != nil {
@@ -136,6 +150,30 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, table *sokv.Bucket, s
 		key, err := rowKey(row[s.Primary])
 		if err != nil {
 			return result{}, err
+		}
+		if st.ignore || len(st.upsert) > 0 {
+			previous, err := conflictingRow(table, s, indexes, key, row, st.ignore)
+			if err != nil {
+				return result{}, err
+			}
+			if previous.key != nil {
+				if st.ignore {
+					continue
+				}
+				updated, err := upsertRow(table, s, indexes, previous, row, st.upsert, args)
+				if err != nil {
+					return result{}, err
+				}
+				if counter != nil {
+					id := updated[s.Primary].(int64)
+					counter.value = max(counter.value, id)
+					if out.insertID == 0 {
+						out.insertID = id
+					}
+				}
+				out.affected++
+				continue
+			}
 		}
 		_, exists, err := table.Get(key)
 		if err != nil {
@@ -150,11 +188,14 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, table *sokv.Bucket, s
 		if _, err = table.Put(key, data); err != nil {
 			return result{}, err
 		}
+		out.affected++
+		if generated && out.insertID == 0 {
+			out.insertID = row[s.Primary].(int64)
+		}
 	}
 	if err := counter.flush(); err != nil {
 		return result{}, err
 	}
-	out.affected = int64(len(st.values))
 	return out, nil
 }
 
@@ -186,7 +227,7 @@ type vm struct {
 
 func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []driver.Value, wantRows bool) (result, *queryResult, error) {
 	if p.query != wantRows {
-		return result{}, nil, unsupported("use Query for SELECT/EXPLAIN and Exec for DDL/DML")
+		return result{}, nil, unsupported("use Query for SELECT/EXPLAIN/SHOW and Exec for DDL/DML")
 	}
 	v := &vm{ctx: ctx, tx: tx, p: p, args: args, schema: &schema{}, where: p.where, limit: -1, result: &queryResult{}}
 	for _, op := range p.code {
@@ -195,6 +236,10 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 		}
 		var err error
 		switch op {
+		case opAlter:
+			err = v.alterTable()
+		case opShow:
+			err = v.show()
 		case opCreateTable:
 			err = v.create()
 		case opOpenRead, opOpenWrite:
@@ -268,11 +313,23 @@ func (v *vm) create() error {
 		}
 		return fmt.Errorf("%w: %s", ErrTableExists, v.p.table)
 	}
+	if existing, err := v.tx.Bucket(tableBucketName(v.p.table)); err != nil {
+		return err
+	} else if existing != nil {
+		s.Bucket, err = newTableIdentity()
+		if err != nil {
+			return err
+		}
+	}
 	data, err := encodeSchema(s)
 	if err != nil {
 		return err
 	}
-	table, err := v.tx.CreateBucket(tableBucketName(v.p.table))
+	bucketName := v.p.table
+	if s.Bucket != "" {
+		bucketName = s.Bucket
+	}
+	table, err := v.tx.CreateBucket(tableBucketName(bucketName))
 	if err != nil {
 		return err
 	}
@@ -310,7 +367,11 @@ func (v *vm) dropTable() error {
 			return err
 		}
 	}
-	if err := v.tx.DeleteBucket(tableBucketName(v.p.table)); err != nil {
+	bucketName := v.p.table
+	if s.Bucket != "" {
+		bucketName = s.Bucket
+	}
+	if err := v.tx.DeleteBucket(tableBucketName(bucketName)); err != nil {
 		return err
 	}
 	_, _, err = v.tx.Delete(catalogKey(v.p.table))
@@ -342,26 +403,16 @@ func (v *vm) createIndex() error {
 		return err
 	}
 	target := secondaryIndex{index, bucket}
-	pairs, err := v.table.Scan(nil, nil)
-	if err != nil {
-		return err
-	}
-	for _, pair := range pairs {
-		if err := v.ctx.Err(); err != nil {
-			return err
-		}
-		row, err := decodeStoredRow(v.schema, pair.Key, pair.Value)
-		if err != nil {
-			return err
-		}
+	if err := walkTable(v.ctx, v.table, v.schema, func(row storedRow) error {
 		key, distinct, err := index.key(row.key, row.values)
 		if err != nil {
 			return err
 		}
-		if err := target.add(key, row.key, distinct); err != nil {
-			return err
-		}
+		return target.add(key, row.key, distinct)
+	}); err != nil {
+		return err
 	}
+
 	_, err = v.tx.Put(catalogKey(v.p.table), data)
 	return err
 }
@@ -453,7 +504,7 @@ func (v *vm) filter() error {
 		if err := v.ctx.Err(); err != nil {
 			return err
 		}
-		match, err := (evaluation{v.schema, row.values, v.args}).matches(v.where)
+		match, err := (evaluation{schema: v.schema, row: row.values, args: v.args}).matches(v.where)
 		if err != nil {
 			return err
 		}
@@ -503,7 +554,7 @@ func (v *vm) project() error {
 		}
 		values := make([]driver.Value, len(v.projections))
 		for i, p := range v.projections {
-			value, err := (evaluation{v.schema, row.values, v.args}).eval(p.expr)
+			value, err := (evaluation{schema: v.schema, row: row.values, args: v.args}).eval(p.expr)
 			if err != nil {
 				return err
 			}
@@ -532,7 +583,7 @@ func (v *vm) update() error {
 		}
 		updated := slices.Clone(row.values)
 		for i, a := range v.p.set {
-			value, err := (evaluation{v.schema, row.values, v.args}).eval(a.expr)
+			value, err := (evaluation{schema: v.schema, row: row.values, args: v.args}).eval(a.expr)
 			if err != nil {
 				return err
 			}

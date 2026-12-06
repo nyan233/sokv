@@ -18,12 +18,16 @@ type program struct {
 	columns       []string
 	values        [][]*expression
 	set           []assignment
+	upsert        []assignment
+	ignore        bool
 	selects       []projection
 	where         *expression
 	terms         []filterTerm
 	group         []*expression
 	order         []ordering
 	limit, offset *expression
+	alter         []alteration
+	show          showKind
 	params        int
 }
 
@@ -52,6 +56,8 @@ const (
 	opCreateIndex
 	opDropIndex
 	opExplain
+	opAlter
+	opShow
 )
 
 type definition struct {
@@ -127,6 +133,7 @@ type scalarOpcode uint8
 const (
 	pushLiteral scalarOpcode = iota
 	pushParameter
+	pushInserted
 	pushColumn
 	pushOrdinal
 	scalarIsNull
@@ -146,4 +153,6 @@ const (
 	scalarSubtract
 	scalarMultiply
 	scalarDivide
+	scalarIn
+	scalarNotIn
 )
