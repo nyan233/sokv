@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"time"
 )
 
 func validateExpr(x *expression, s *schema) error {
@@ -14,7 +15,7 @@ func validateExpr(x *expression, s *schema) error {
 		return nil
 	}
 	for _, in := range x.code {
-		if in.op == pushColumn {
+		if in.op == pushColumn || in.op == pushInserted {
 			if _, err := s.index(in.name); err != nil {
 				return err
 			}
@@ -26,6 +27,7 @@ func validateExpr(x *expression, s *schema) error {
 type evaluation struct {
 	schema    *schema
 	row, args []driver.Value
+	inserted  []driver.Value
 }
 
 func truth(v driver.Value) (bool, error) {
@@ -61,12 +63,28 @@ func (e evaluation) eval(x *expression) (driver.Value, error) {
 			stack = append(stack, e.args[in.slot])
 		case pushOrdinal:
 			stack = append(stack, e.row[in.slot])
+		case pushInserted:
+			i, err := e.schema.index(in.name)
+			if err != nil {
+				return nil, err
+			}
+			stack = append(stack, e.inserted[i])
 		case pushColumn:
 			i, err := e.schema.index(in.name)
 			if err != nil {
 				return nil, err
 			}
 			stack = append(stack, e.row[i])
+		case scalarIn, scalarNotIn:
+			start := len(stack) - in.slot - 1
+			value, err := membership(stack[start], stack[start+1:])
+			if err != nil {
+				return nil, err
+			}
+			if in.op == scalarNotIn && value != nil {
+				value = !value.(bool)
+			}
+			stack = append(stack[:start], value)
 		default:
 			top := len(stack) - 1
 			var v driver.Value
@@ -204,6 +222,8 @@ func appendEqualityKey(key []byte, value driver.Value) []byte {
 		key = append(key, 4)
 	case bool:
 		key = append(key, 5)
+	case time.Time:
+		key = append(key, 6)
 	}
 	return appendIndexValue(key, value)
 }
@@ -219,6 +239,24 @@ func compare(a, b driver.Value) (int, error) {
 	}
 	if b == nil {
 		return 1, nil
+	}
+	if _, ok := a.(time.Time); ok {
+		if text, ok := b.(string); ok {
+			parsed, err := normalizeTime(text, false)
+			if err != nil {
+				return 0, err
+			}
+			b = parsed
+		}
+	}
+	if _, ok := b.(time.Time); ok {
+		if text, ok := a.(string); ok {
+			parsed, err := normalizeTime(text, false)
+			if err != nil {
+				return 0, err
+			}
+			a = parsed
+		}
 	}
 	switch av := a.(type) {
 	case int64:
@@ -236,6 +274,10 @@ func compare(a, b driver.Value) (int, error) {
 	case []byte:
 		if bv, ok := b.([]byte); ok {
 			return bytes.Compare(av, bv), nil
+		}
+	case time.Time:
+		if bv, ok := b.(time.Time); ok {
+			return av.Compare(bv), nil
 		}
 	case bool:
 		if bv, ok := b.(bool); ok {
@@ -318,4 +360,26 @@ func arithmetic(op scalarOpcode, a, b driver.Value) (driver.Value, error) {
 		return fail("REAL overflow")
 	}
 	return n, nil
+}
+
+// membership implements SQL three-valued IN semantics, including NULL members.
+func membership(value driver.Value, items []driver.Value) (driver.Value, error) {
+	unknown := false
+	for _, item := range items {
+		if value == nil || item == nil {
+			unknown = true
+			continue
+		}
+		order, err := compare(value, item)
+		if err != nil {
+			return nil, err
+		}
+		if order == 0 {
+			return true, nil
+		}
+	}
+	if unknown {
+		return nil, nil
+	}
+	return false, nil
 }

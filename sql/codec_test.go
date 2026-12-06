@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nyan233/sokv"
 )
@@ -231,7 +232,7 @@ func TestAutoIncrementSchemaVersionCompatibility(t *testing.T) {
 	codecMust(t, err)
 	decoded, err := decodeSchema(encoded)
 	codecMust(t, err)
-	if encoded[3] != 4 || !reflect.DeepEqual(s, decoded) {
+	if encoded[3] != sqlStorageVersion || !reflect.DeepEqual(s, decoded) {
 		t.Fatalf("AUTO_INCREMENT catalog round trip: %+v", decoded)
 	}
 	for _, change := range []func([]byte){
@@ -247,12 +248,52 @@ func TestAutoIncrementSchemaVersionCompatibility(t *testing.T) {
 	}
 }
 
+func evolvedCodecSchema() *schema {
+	s := codecSchema()
+	s.layout()
+	s.Bucket = "original_table"
+	stamp := time.Date(2026, 12, 6, 1, 2, 3, 123456789, time.UTC)
+	s.Columns = append(s.Columns, column{Name: "created", Kind: "TIMESTAMP", HasDefault: true, Default: stamp})
+	s.Slots = append(s.Slots, len(s.Physical))
+	s.Physical = append(s.Physical, column{Kind: "TIMESTAMP", Default: stamp})
+	return s
+}
+
+func TestBinaryEvolvedSchemaAndOldRow(t *testing.T) {
+	s := evolvedCodecSchema()
+	catalog, err := encodeSchema(s)
+	codecMust(t, err)
+	decoded, err := decodeSchema(catalog)
+	codecMust(t, err)
+	if !reflect.DeepEqual(decoded, s) {
+		t.Fatal("layout/default changed")
+	}
+	values := []driver.Value{int64(1), "old", 0.5, false, []byte{0}}
+	row, err := encodeRow(codecSchema(), values)
+	codecMust(t, err)
+	got, err := decodeRow(decoded, row)
+	codecMust(t, err)
+	if !reflect.DeepEqual(got, append(values, s.Columns[5].Default)) {
+		t.Fatal(got)
+	}
+	for i := range len(catalog) {
+		if _, err := decodeSchema(catalog[:i]); !errors.Is(err, sokv.ErrCorrupt) {
+			t.Fatalf("layout prefix %d: %v", i, err)
+		}
+	}
+}
+
 func FuzzBinaryStorage(f *testing.F) {
 	s := codecSchema()
+	evolved := evolvedCodecSchema()
 	row, _ := encodeRow(s, []driver.Value{int64(math.MinInt64), "测试", 0.5, true, []byte{0, 255}})
 	catalog, _ := encodeSchema(s)
+	layoutCatalog, _ := encodeSchema(evolved)
+	timestampRow, _ := encodeRow(evolved, []driver.Value{int64(1), "new", 0.5, true, []byte{}, time.Time{}})
 	f.Add(row)
 	f.Add(catalog)
+	f.Add(layoutCatalog)
+	f.Add(timestampRow)
 	f.Add([]byte("SKR\x02"))
 	f.Add([]byte("SKS\x03"))
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -266,10 +307,19 @@ func FuzzBinaryStorage(f *testing.F) {
 				t.Fatal("noncanonical row accepted")
 			}
 		}
+		if row, err := decodeRow(evolved, data); err == nil {
+			encoded, err := encodeRow(evolved, row)
+			codecMust(t, err)
+			decoded, err := decodeRow(evolved, encoded)
+			codecMust(t, err)
+			if !reflect.DeepEqual(decoded, row) {
+				t.Fatal("evolved row did not round trip")
+			}
+		}
 		if schema, err := decodeSchema(data); err == nil {
 			encoded, err := encodeSchema(schema)
 			codecMust(t, err)
-			if !bytes.Equal(encoded, data) {
+			if data[3] == sqlStorageVersion && !bytes.Equal(encoded, data) {
 				t.Fatal("noncanonical schema accepted")
 			}
 		}

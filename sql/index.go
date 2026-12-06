@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nyan233/sokv"
 )
@@ -94,6 +95,9 @@ func appendIndexValue(key []byte, value driver.Value) []byte {
 			bits ^= uint64(1) << 63
 		}
 		return binary.BigEndian.AppendUint64(key, bits)
+	case time.Time:
+		key = appendOrderedInt(key, v.Unix())
+		return binary.BigEndian.AppendUint32(key, uint32(v.Nanosecond()))
 	case bool:
 		if v {
 			return append(key, 1)

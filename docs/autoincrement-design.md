@@ -10,7 +10,7 @@
 - 第一版支持整数主键 `AUTO_INCREMENT`。INSERT 省略该列，或使用 NULL、DEFAULT、0 时生成正整数；显式非零值及 UPDATE 主键的大值提高上限，小值不回退。计数器不存在或损坏时返回错误，不尝试扫描数据后重置。
 - 一条语句逐行分配并记录最大值，结束时写回一次；同事务的后续语句能读到更新后的计数器。提交保存历史上限，删除/清空以及重启不重用这些值；回滚则连计数器一起撤销，未提交号码可以重用。DROP/CREATE 是新表生命周期，可以重置。
 - `GetForUpdate` 的计数器锁持续到事务结束；同表 INSERT 和修改主键的 UPDATE 可能等待或冲突，包括因旧快照落后于其他提交而冲突。不同表计数器独立，普通快照读、DELETE 和不修改主键的 UPDATE 不获取该计数器锁。为保持改动集中，当前明确接受这一并发限制。
-- 多行 INSERT 的 `LastInsertId()` 返回第一个生成 ID。显式值混合插入时不承诺按行号推导其余 ID。SQL catalog 写 v4，自增属性使用列标志 bit 3，兼容读取原有 v3；行值继续使用 v2。
+- 多行 INSERT 的 `LastInsertId()` 返回第一个生成 ID。显式值混合插入时不承诺按行号推导其余 ID。初版 SQL catalog 写 v4，自增属性使用列标志 bit 3；当前 v5 仍保留该标志并兼容 v3/v4，详见[结构演进](sql-gorm-design.md)。未生成 ID 的 Result 现返回 `(0,nil)`，GORM 混合批次逐行获得实际 ID；行头继续使用 v2。
 
 [接口及语义](sql-design.md#自增主键) · [行为、并发与崩溃恢复测试](../sql/autoincrement_test.go) · [基准入口](../sql/autoincrement_benchmark_test.go) · [实测条件与结果](../benchmarks/sql-autoincrement/README.md)
 

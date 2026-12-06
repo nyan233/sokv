@@ -106,6 +106,8 @@ func (g *astGuard) Leave(n ast.Node) (ast.Node, bool) { g.depth--; return n, g.e
 type compiler struct {
 	params         map[ast.ParamMarkerExpr]int
 	qualifiedNames bool
+	targetTable    string
+	upsert         bool
 }
 
 func name(s string) (string, error) {
@@ -219,6 +221,25 @@ func (c *compiler) selectSource(n ast.ResultSetNode, names map[string]bool) (*ta
 func (c *compiler) statement(node ast.StmtNode, p *program) error {
 	var err error
 	switch n := node.(type) {
+	case *ast.AlterTableStmt:
+		return c.alterTable(n, p)
+	case *ast.ShowStmt:
+		return c.showStatement(n, p)
+	case *ast.RenameTableStmt:
+		if len(n.TableToTables) != 1 {
+			return unsupported("multiple table renames")
+		}
+		pair := n.TableToTables[0]
+		p.table, err = tableName(pair.OldTable)
+		if err != nil {
+			return err
+		}
+		target, e := tableName(pair.NewTable)
+		if e != nil {
+			return e
+		}
+		p.alter = []alteration{{kind: alterRenameTable, newName: target}}
+		p.code = []opcode{opAlter}
 	case *ast.CreateTableStmt:
 		if n.TemporaryKeyword != ast.TemporaryNone || n.OnCommitDelete || n.ReferTable != nil || len(n.Options) > 0 || n.Partition != nil || n.Select != nil || n.OnDuplicate != 0 {
 			return unsupported("CREATE TABLE options, LIKE or AS SELECT")
@@ -360,7 +381,7 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 		p.indexes = []indexDefinition{{name: indexName}}
 		p.code = []opcode{opOpenWrite, opDropIndex}
 	case *ast.InsertStmt:
-		if n.IsReplace || n.IgnoreErr || n.Setlist || n.Priority != mysql.NoPriority || len(n.OnDuplicate) > 0 || n.Select != nil || len(n.TableHints) > 0 || len(n.PartitionNames) > 0 {
+		if n.IsReplace || n.Setlist || n.Priority != mysql.NoPriority || n.Select != nil || len(n.TableHints) > 0 || len(n.PartitionNames) > 0 {
 			return unsupported("REPLACE, INSERT IGNORE/SET/SELECT, hints or ON DUPLICATE KEY")
 		}
 		p.table, err = singleTable(n.Table)
@@ -390,6 +411,23 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 			}
 			p.values = append(p.values, values)
 		}
+		if n.IgnoreErr && len(n.OnDuplicate) > 0 {
+			return unsupported("combining INSERT IGNORE and ON DUPLICATE KEY UPDATE")
+		}
+		p.ignore = n.IgnoreErr
+		c.upsert = true
+		c.targetTable = p.table
+		for _, a := range n.OnDuplicate {
+			col, err := columnName(a.Column)
+			if err != nil {
+				return err
+			}
+			x, err := c.expression(a.Expr)
+			if err != nil {
+				return err
+			}
+			p.upsert = append(p.upsert, assignment{name: col, expr: x})
+		}
 		p.code = []opcode{opOpenWrite, opBind, opInsert}
 	case *ast.UpdateStmt:
 		if n.Order != nil || n.Limit != nil || n.Priority != mysql.NoPriority || n.IgnoreErr || n.MultipleTable || len(n.TableHints) > 0 || n.With != nil {
@@ -399,8 +437,13 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 		if err != nil {
 			return err
 		}
+		c.targetTable = p.table
 		for _, a := range n.List {
-			col, err := columnName(a.Column)
+			ref, err := columnReference(a.Column)
+			col := ref.name
+			if err == nil && ref.table != "" && ref.table != p.table {
+				err = unsupported("assignment to another table")
+			}
 			if err != nil {
 				return err
 			}
@@ -423,6 +466,7 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 		if err != nil {
 			return err
 		}
+		c.targetTable = p.table
 		p.where, err = c.expression(n.Where)
 		if err != nil {
 			return err
@@ -431,6 +475,9 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 	case *ast.SelectStmt:
 		return c.selectStatement(n, p)
 	case *ast.ExplainStmt:
+		if show, ok := n.Stmt.(*ast.ShowStmt); ok {
+			return c.showStatement(show, p)
+		}
 		selectStmt, ok := n.Stmt.(*ast.SelectStmt)
 		if !ok || n.Analyze || n.Format != "row" {
 			return unsupported("EXPLAIN supports a plain SELECT")
@@ -473,10 +520,17 @@ func columnType(t *types.FieldType) (string, error) {
 	if t.GetType() == mysql.TypeTiny && t.GetFlen() == 1 && t.GetCharset() == "" {
 		return "BOOLEAN", nil
 	}
+	if t.GetType() == mysql.TypeDatetime || t.GetType() == mysql.TypeTimestamp {
+		return "TIMESTAMP", nil
+	}
 	if t.GetFlen() != types.UnspecifiedLength {
 		return "", unsupported("type lengths/precision")
 	}
 	switch t.GetType() {
+	case mysql.TypeDatetime, mysql.TypeTimestamp:
+		return "TIMESTAMP", nil
+	case mysql.TypeDate:
+		return "DATE", nil
 	case mysql.TypeLong, mysql.TypeLonglong:
 		if t.GetCharset() == "" && t.GetFlag() == 0 {
 			return "INTEGER", nil
@@ -670,6 +724,9 @@ func literalValue(n ast.ValueExpr) (driver.Value, error) {
 	switch v := value.(type) {
 	case nil, int64, bool:
 		return v, nil
+	case literal.BinaryLiteral:
+		// Hex/bit literals are byte strings, including the non-NULL empty BLOB.
+		return append([]byte{}, v...), nil
 	case uint64:
 		if v > math.MaxInt64 {
 			return nil, fmt.Errorf("%w: INTEGER literal outside int64 range", ErrConstraint)
@@ -716,6 +773,8 @@ func (c *compiler) expression(n ast.ExprNode) (*expression, error) {
 	for _, in := range x.code {
 		if in.op <= pushColumn {
 			depth++
+		} else if in.op == scalarIn || in.op == scalarNotIn {
+			depth -= in.slot
 		} else if in.op >= scalarAnd {
 			depth--
 		}
@@ -726,6 +785,16 @@ func (c *compiler) expression(n ast.ExprNode) (*expression, error) {
 func (c *compiler) emit(n ast.ExprNode, x *expression) error {
 	var in scalarInstruction
 	switch n := n.(type) {
+	case *ast.ValuesExpr:
+		if !c.upsert {
+			return unsupported("VALUES(column) outside ON DUPLICATE KEY UPDATE")
+		}
+		in.op = pushInserted
+		var err error
+		in.name, err = columnName(n.Column.Name)
+		if err != nil {
+			return err
+		}
 	case ast.ParamMarkerExpr:
 		in.op = pushParameter
 		var ok bool
@@ -746,10 +815,26 @@ func (c *compiler) emit(n ast.ExprNode, x *expression) error {
 		if err != nil {
 			return err
 		}
-		if ref.table != "" && !c.qualifiedNames {
+		if ref.table != "" && !c.qualifiedNames && ref.table != c.targetTable {
 			return unsupported("qualified columns outside SELECT")
 		}
 		in.name, in.table = ref.name, ref.table
+	case *ast.PatternInExpr:
+		if n.Sel != nil {
+			return unsupported("IN subqueries")
+		}
+		if err := c.emit(n.Expr, x); err != nil {
+			return err
+		}
+		for _, item := range n.List {
+			if err := c.emit(item, x); err != nil {
+				return err
+			}
+		}
+		in.op, in.slot = scalarIn, len(n.List)
+		if n.Not {
+			in.op = scalarNotIn
+		}
 	case *ast.ParenthesesExpr:
 		return c.emit(n.Expr, x)
 	case *ast.IsNullExpr:

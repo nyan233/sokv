@@ -51,7 +51,7 @@ func TestAutoIncrementInsertAndExplicitValues(t *testing.T) {
 	generatedID(t, db, 7, `INSERT INTO t(id, name) VALUES (0, 'zero')`)
 	r, err = db.Exec(`INSERT INTO t(id, name) VALUES (10000, 'manual')`)
 	must(t, err)
-	if _, err := r.LastInsertId(); !errors.Is(err, sokvsql.ErrUnsupported) {
+	if id, err := r.LastInsertId(); err != nil || id != 0 {
 		t.Fatalf("explicit-only INSERT has generated ID: %v", err)
 	}
 	exec(t, db, `DELETE FROM t WHERE id = 10000`)
@@ -308,7 +308,8 @@ func TestLegacySQLCatalogRemainsWritable(t *testing.T) {
 	if !found {
 		t.Fatal("missing catalog")
 	}
-	data[3] = 3 // v3 uses the same layout when no auto-increment flags are set.
+	data = append(data[:len(data)-5], data[len(data)-2:]...) // Remove the empty v5 layout extension.
+	data[3] = 3
 	_, err = tx.Put(key, data)
 	must(t, err)
 	must(t, tx.Commit())

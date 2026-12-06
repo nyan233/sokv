@@ -6,14 +6,15 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nyan233/sokv"
 )
 
-// Catalog v4 adds AUTO_INCREMENT column flags. The reader also accepts v3;
-// row values and the KV format are unchanged.
-const sqlStorageVersion = 4
+// Catalog v5 adds stable physical layouts and optional table bucket identity.
+// Readers accept v3/v4; row v2 gains time scalar encodings. KV/WAL are unchanged.
+const sqlStorageVersion = 5
 const rowStorageVersion = 2
 const rowHeaderSize = 6    // SKR, version, uint16 column count
 const schemaHeaderSize = 8 // SKS, version, uint16 column count, uint16 primary index
@@ -30,6 +31,10 @@ func kindTag(kind string) byte {
 		return 4
 	case "BLOB":
 		return 5
+	case "TIMESTAMP":
+		return 6
+	case "DATE":
+		return 7
 	}
 	return 0
 }
@@ -45,6 +50,10 @@ func tagKind(tag byte) string {
 		return "BOOLEAN"
 	case 5:
 		return "BLOB"
+	case 6:
+		return "TIMESTAMP"
+	case 7:
+		return "DATE"
 	}
 	return ""
 }
@@ -56,6 +65,8 @@ func scalarSize(c column, v driver.Value) int {
 	switch c.Kind {
 	case "INTEGER", "REAL":
 		return 8
+	case "TIMESTAMP", "DATE":
+		return 12
 	case "BOOLEAN":
 		return 1
 	case "TEXT":
@@ -69,6 +80,10 @@ func scalarSize(c column, v driver.Value) int {
 // appendScalar requires a normalized non-NULL value; types come from the schema.
 func appendScalar(dst []byte, c column, v driver.Value) []byte {
 	switch c.Kind {
+	case "TIMESTAMP", "DATE":
+		t := v.(time.Time)
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(t.Unix()))
+		return binary.LittleEndian.AppendUint32(dst, uint32(t.Nanosecond()))
 	case "INTEGER":
 		return binary.LittleEndian.AppendUint64(dst, uint64(v.(int64)))
 	case "REAL":
@@ -90,9 +105,9 @@ func appendScalar(dst []byte, c column, v driver.Value) []byte {
 	panic("validated SQL type missing binary encoding")
 }
 
-func encodeRow(s *schema, values []driver.Value) ([]byte, error) {
+func encodePhysicalRow(s *schema, values []driver.Value) ([]byte, error) {
 	n := len(s.Columns)
-	if n == 0 || n > 256 || len(values) != n {
+	if n == 0 || n > 65535 || len(values) != n {
 		return nil, fmt.Errorf("%w: invalid row width", ErrConstraint)
 	}
 	size := rowHeaderSize + (n+7)/8
@@ -155,6 +170,23 @@ func (r *recordReader) take(n int) []byte {
 }
 func (r *recordReader) scalar(c column) driver.Value {
 	switch c.Kind {
+	case "TIMESTAMP", "DATE":
+		b := r.take(12)
+		if r.err != nil {
+			return nil
+		}
+		sec, nano := int64(binary.LittleEndian.Uint64(b)), binary.LittleEndian.Uint32(b[8:])
+		if nano >= 1e9 || sec < -62135596800 || sec > 253402300799 {
+			r.err = fmt.Errorf("%w: invalid SQL timestamp", sokv.ErrCorrupt)
+			return nil
+		}
+		t := time.Unix(sec, int64(nano)).UTC()
+		if c.Kind == "DATE" && (t.Hour() != 0 || t.Minute() != 0 || t.Second() != 0 || nano != 0) {
+			r.err = fmt.Errorf("%w: invalid SQL date", sokv.ErrCorrupt)
+			return nil
+		}
+		return t
+
 	case "INTEGER", "REAL":
 		b := r.take(8)
 		if r.err != nil {
@@ -214,12 +246,12 @@ func (r *recordReader) finish() error {
 	return nil
 }
 
-func decodeRow(s *schema, data []byte) ([]driver.Value, error) {
+func decodePhysicalRow(s *schema, data []byte) ([]driver.Value, error) {
 	if err := checkHeader(data, "SKR", rowHeaderSize, rowStorageVersion); err != nil {
 		return nil, err
 	}
 	n := int(binary.LittleEndian.Uint16(data[4:]))
-	if n == 0 || n > 256 || n != len(s.Columns) {
+	if n == 0 || n > 65535 || n != len(s.Columns) {
 		return nil, fmt.Errorf("%w: SQL row width", sokv.ErrCorrupt)
 	}
 	r := recordReader{data: data, at: rowHeaderSize}
@@ -292,7 +324,7 @@ func validateSchema(s *schema) error {
 			used[ordinal] = true
 		}
 	}
-	return nil
+	return validateLayout(s)
 }
 
 func encodeSchema(s *schema) ([]byte, error) {
@@ -344,6 +376,7 @@ func encodeSchema(s *schema) ([]byte, error) {
 			data = appendScalar(data, c, c.Default)
 		}
 	}
+	data = appendLayout(data, s)
 	data = binary.LittleEndian.AppendUint16(data, uint16(len(s.Indexes)))
 	for _, index := range s.Indexes {
 		data = append(data, byte(len(index.name)))
@@ -358,13 +391,16 @@ func encodeSchema(s *schema) ([]byte, error) {
 			data = binary.LittleEndian.AppendUint16(data, uint16(ordinal))
 		}
 	}
+	if len(data) > sokv.MaxValueSize {
+		return nil, fmt.Errorf("%w: SQL catalog entry too large", ErrConstraint)
+	}
 	return data, nil
 }
 
 func decodeSchema(data []byte) (*schema, error) {
 	version := byte(sqlStorageVersion)
-	if len(data) >= schemaHeaderSize && data[3] == 3 {
-		version = 3
+	if len(data) >= schemaHeaderSize && (data[3] == 3 || data[3] == 4) {
+		version = data[3]
 	}
 	if err := checkHeader(data, "SKS", schemaHeaderSize, version); err != nil {
 		return nil, err
@@ -404,6 +440,11 @@ func decodeSchema(data []byte) (*schema, error) {
 			}
 		}
 		s.Columns[i] = c
+	}
+	if version >= 5 {
+		if err := readLayout(&r, s); err != nil {
+			return nil, err
+		}
 	}
 	count := r.take(2)
 	if r.err != nil {

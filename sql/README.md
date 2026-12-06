@@ -55,9 +55,48 @@ func example(kv *sokv.DB) error {
 
 在新数据库上运行此例。参数使用 `?`；事务通过 `db.BeginTx`、`tx.Commit` 和 `tx.Rollback` 管理，也支持预编译语句和 Context 接口。先关闭 SQL 连接池，再关闭底层 KV。
 
-`AUTO_INCREMENT` 用于整数主键：INSERT 省略该列，或传 `NULL`、`DEFAULT`、`0` 时生成 ID；显式大值推进上限，小值不降低上限。删除行及重启不会重用已提交的计数值，事务回滚则同时回滚计数器。多行 INSERT 的 `LastInsertId()` 返回第一个生成 ID。[完整语义](../docs/sql-design.md#自增主键)
+`AUTO_INCREMENT` 用于整数主键：INSERT 省略该列，或传 `NULL`、`DEFAULT`、`0` 时生成 ID；显式大值推进上限，小值不降低上限。删除行及重启不会重用已提交的计数值，事务回滚则同时回滚计数器。普通多行 INSERT 的 `LastInsertId()` 返回第一个生成 ID，没有生成 ID 返回 `(0, nil)`。[完整语义](../docs/sql-design.md#自增主键)
 
 底层 KV 可以由 `sokv.Open` 或自建的 `Instance.Open` 打开。同一实例下的文件 DB、SQL 连接和表共享缓存预算；SQL Connector 借用文件 DB，不拥有实例。先关闭 SQL 连接池，再关闭文件 DB 或整个实例，见[实例与文件数据库](../docs/kv-guide.md#实例与文件数据库)。
+
+## GORM
+
+适配包位于 `github.com/nyan233/sokv/sql/gorm`，可复用已有 SQL 连接池：
+
+```go
+import (
+    sokvgorm "github.com/nyan233/sokv/sql/gorm"
+    "gorm.io/gorm"
+)
+
+type User struct {
+    gorm.Model
+    Name string
+}
+
+// sqlDB 是前面通过 sql.OpenDB 创建的连接池。
+orm, err := gorm.Open(sokvgorm.New(sqlDB), &gorm.Config{})
+if err != nil { return err }
+if err := orm.AutoMigrate(&User{}); err != nil { return err }
+u := User{Name: "Alice"}
+if err := orm.Create(&u).Error; err != nil { return err }
+// u.ID 已回填；CreatedAt / UpdatedAt 和软删除可直接使用。
+```
+
+支持基本 CRUD、批量 ID 回填、时间字段、Preload、UPSERT 和常用迁移。关联迁移需显式设置 `DisableForeignKeyConstraintWhenMigrating: true`；没有数据库外键约束。不支持嵌套事务/保存点。[完整示例与支持范围](gorm/README.md)
+
+## 表结构与时间
+
+```sql
+ALTER TABLE users ADD COLUMN joined_at TIMESTAMP;
+ALTER TABLE users ADD COLUMN state TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE users RENAME COLUMN name TO display_name;
+SHOW COLUMNS FROM users;
+SHOW INDEX FROM users;
+SELECT id FROM users WHERE id IN (1, 2, 3);
+```
+
+Go 中用 `time.Time` 写入/读取 TIMESTAMP、DATETIME 和 DATE；时间统一为 UTC。结构查询也可使用 `sokvsql.DescribeTable(ctx, sqlDB, "users")`。[迁移、旧行兼容与 UPSERT 语义](../docs/sql-gorm-design.md)
 
 ## 独立读池和单连接写池
 
@@ -75,10 +114,11 @@ defer write.Close()
 
 ## 支持范围
 
+- `ALTER TABLE`、`SHOW/DESCRIBE`、`IN/NOT IN`、`INSERT IGNORE`、`ON DUPLICATE KEY UPDATE`。
 - `CREATE/DROP TABLE`、`CREATE [UNIQUE] INDEX`、`DROP INDEX ... ON ...`、`INSERT/SELECT/UPDATE/DELETE`、`WHERE`、`ORDER BY`、`LIMIT`、`COUNT(*)`。
 - `INNER JOIN`、`LEFT JOIN`、`RIGHT JOIN`、`CROSS JOIN`、逗号分隔的多表 `FROM`，支持表别名和 `alias.column`、`alias.*`。
 - `GROUP BY`，以及 `COUNT(*)`、`COUNT(expr)`、`SUM`、`AVG`、`MIN`、`MAX`。分组结果可按聚合表达式或投影别名排序。
-- `INTEGER`、`REAL`、`TEXT`、`BOOLEAN`、`BLOB`，支持单列主键、整数主键 `AUTO_INCREMENT`、二级索引、`UNIQUE`、`NOT NULL` 和常量默认值。
+- `INTEGER`、`REAL`、`TEXT`、`BOOLEAN`、`BLOB`、`TIMESTAMP/DATETIME`、`DATE`，支持单列主键、整数主键 `AUTO_INCREMENT`、二级索引、`UNIQUE`、`NOT NULL` 和常量默认值。
 - Begin 快照及事务内读到自己的写入；同表不同记录可并发写，同一行/唯一索引键可能冲突。DDL 独占表的写权限，普通快照读继续。
 
 主键等值查询直接查表 Bucket。二级索引支持最左等值前缀和下一列的范围查找，例如 `EXPLAIN SELECT id FROM users WHERE name = ?` 返回 `index range` 和 `users_name`。DML 在同一事务维护索引，建索引时回填现有行。复杂谓词和混合数值比较的回退条件见[查询计划](../docs/sql-design.md#查询计划)。
@@ -93,9 +133,11 @@ GROUP BY u.id, u.name
 ORDER BY order_count DESC, u.id
 ```
 
-执行错误可能使整个显式事务回滚。当前版本可读取 SQL v3 表定义；更早格式的迁移要求见[格式兼容性](../docs/sql-design.md#存储与边界)。[事务与错误处理](../docs/sql-design.md#事务与并发)
+执行错误可能使整个显式事务回滚。当前版本可读取 SQL catalog v3/v4/v5 表定义；更早格式的迁移要求见[格式兼容性](../docs/sql-design.md#存储与边界)。[事务与错误处理](../docs/sql-design.md#事务与并发)
 
 ## Benchmark
+
+IN 多点查找：10,000 行表查询 8 个主键，M1 Pro / macOS，3 次中位数，`IN` 为 **9.902 μs**，等价 OR 扫描为 **11.403 ms**。这是访问路径对照，不是整体数据库提速。[条件和原始结果](../benchmarks/sql-gorm/README.md)
 
 自增主键与显式主键的单写持久提交对照：M1 Pro / macOS，3 次中位数，单行语句 4.688 → 4.766 ms（+1.7%），64 行语句 5.655 → 5.680 ms（+0.4%）。这不代表同表多写吞吐；[条件、分配量与原始数据](../benchmarks/sql-autoincrement/README.md)。
 

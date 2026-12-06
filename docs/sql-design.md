@@ -6,9 +6,9 @@
 
 入口是 `sql.OpenDB(NewConnector(kv))`，没有全局注册的驱动名或路径 DSN。一个 KV 可以共享给多个 SQL 连接池。先结束事务、关闭 SQL 连接池，再关闭 KV；连接池不会代替调用方关闭 KV。
 
-支持 `Exec/Query/QueryRow` 及其 Context 版本、`Prepare`、`Tx.Stmt`、`BeginTx`、`Commit/Rollback`、`Ping` 和连接池。预编译语句缓存不可变的 opcode 程序，执行时读取当前事务可见的 schema。参数使用 `?`，由 `database/sql` 完成标准参数转换和 `driver.Valuer` 调用；本层接收 `nil/int64/float64/bool/string/[]byte`。不接受命名参数或 `time.Time`；时间可由应用编码成 INTEGER/TEXT。参数不参与 SQL 字符串拼接。
+支持 `Exec/Query/QueryRow` 及其 Context 版本、`Prepare`、`Tx.Stmt`、`BeginTx`、`Commit/Rollback`、`Ping` 和连接池。预编译语句缓存不可变的 opcode 程序，执行时读取当前事务可见的 schema。参数使用 `?`，由 `database/sql` 完成标准参数转换和 `driver.Valuer` 调用；本层接收 `nil/int64/float64/bool/string/[]byte/time.Time`。不接受命名参数。时间归一化为 UTC，保留纳秒精度。参数不参与 SQL 字符串拼接。
 
-`RowsAffected` 返回匹配并写入/删除的行数，DDL 返回 0。整数主键可声明 `AUTO_INCREMENT`；`LastInsertId` 返回本次 INSERT 的第一个生成 ID，未生成 ID 的语句返回 `ErrUnsupported`。结果保存在该次执行返回的 Result 中，不受后续语句或其他连接影响。`Rows.Columns` 支持列名/别名，暂不提供可选的列类型元信息接口。
+`RowsAffected` 返回匹配并写入/删除的行数，DDL 返回 0。整数主键可声明 `AUTO_INCREMENT`；`LastInsertId` 返回本次 INSERT 的第一个生成 ID，未生成 ID 的语句返回 `(0, nil)`；自增表 UPSERT 更新返回首个被更新记录的实际 ID。结果保存在该次执行返回的 Result 中，不受后续语句或其他连接影响。`Rows.Columns` 支持列名/别名，暂不提供可选的列类型元信息接口。
 
 ## AST 编译与指令执行
 
@@ -37,16 +37,17 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 | 操作 | 支持内容 |
 | --- | --- |
-| DDL | `CREATE TABLE [IF NOT EXISTS]`、`DROP TABLE [IF EXISTS]`、`CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON t (columns)`、`DROP INDEX [IF EXISTS] name ON t`，均可放进事务 |
+| DDL | `ALTER TABLE`（增删改列、默认值、重命名、索引；见[结构演进](sql-gorm-design.md)）、`CREATE TABLE [IF NOT EXISTS]`、`DROP TABLE [IF EXISTS]`、`CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON t (columns)`、`DROP INDEX [IF EXISTS] name ON t`，均可放进事务 |
 | 表约束 | 一个单列 `PRIMARY KEY`，列级或表级声明；整数主键 `AUTO_INCREMENT`；`NOT NULL`、`UNIQUE` 和常量 `DEFAULT`；表级 `[UNIQUE] {INDEX\|KEY} [name] (columns)` 及 `UNIQUE (columns)` |
-| 插入 | `INSERT INTO t [(columns)] VALUES (...), (...)`，VALUES 中支持 `DEFAULT`，`INSERT INTO t () VALUES ()` 使用全部列默认值 |
+| 插入 | `INSERT INTO t [(columns)] VALUES (...), (...)`，支持 `DEFAULT` 和空列 INSERT；`INSERT IGNORE` 只跳过重复键，`ON DUPLICATE KEY UPDATE` 原子更新冲突行 |
+| 结构查询 | `SHOW TABLES`、`SHOW COLUMNS` / `DESCRIBE`、`SHOW INDEX`、`SHOW CREATE TABLE`；Go 接口 `TableNames` / `DescribeTable` |
 | 查询 | `SELECT *` 或列/标量表达式、`AS`、可选 `FROM`、`WHERE`、`ORDER BY column [ASC/DESC]`、`LIMIT n [OFFSET m]` |
 | 多表查询 | `INNER JOIN`、`LEFT [OUTER] JOIN`、`RIGHT [OUTER] JOIN`、`CROSS JOIN`、逗号分隔的 `FROM`。支持 `ON`、表别名、`table.column` 和 `table.*` |
 | 查询计划 | `EXPLAIN SELECT ...` 返回访问路径及使用的索引名 |
 | 聚合 | `GROUP BY` 标量表达式，投影支持 `COUNT(*)`、`COUNT(expr)`、`SUM(expr)`、`AVG(expr)`、`MIN(expr)`、`MAX(expr)` |
 | 更新 | `UPDATE t SET c = expression, ... [WHERE ...]`；右侧表达式均读取该行修改前的值 |
 | 删除 | `DELETE FROM t [WHERE ...]` |
-| 表达式 | 字面量、`?`、列、括号、`+ - * /`、比较、`AND OR NOT`、`IS [NOT] NULL` |
+| 表达式 | 字面量、`?`、列、括号、`+ - * /`、比较、`AND OR NOT`、`IS [NOT] NULL`、标量列表 `IN/NOT IN` |
 
 每次调用执行一条语句，允许末尾分号和 PingCAP 支持的注释。事务控制通过 Go 的 `BeginTx/Commit/Rollback`，SQL `BEGIN/COMMIT` 即使可以解析，也会被编译器拒绝。
 
@@ -58,7 +59,9 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 | `REAL`（`FLOAT/DOUBLE`） | 有限 float64，可从 INTEGER 转入（遵循浮点舍入）；拒绝 NaN/Inf |
 | `TEXT` | UTF-8 string，按字节比较 |
 | `BOOLEAN`（`BOOL`，以及被 parser 归为相同类型的 `TINYINT(1)`） | bool |
-| `BLOB` | []byte，通过参数传入；空非 nil 切片是空 BLOB，nil 切片是 NULL |
+| `BLOB` | []byte 参数，或十六进制/位字面量；`X''` 和空非 nil 切片是空 BLOB，nil 切片是 NULL |
+| `TIMESTAMP` / `DATETIME` | time.Time 或时间字符串，UTC、纳秒精度、年份 1～9999；可比较、排序、索引 |
+| `DATE` | time.Time，取 UTC 日期的零点；输入亦可为日期字符串 |
 
 主键仅允许 INTEGER/TEXT，隐含 NOT NULL。主键编码包含一个类型字节，编码后最多 1 KiB。二进制编码后的整行最多 64 MiB，包含行头、NULL 位图及字段长度。INTEGER/REAL 使用原始 64 位表示，TEXT/BLOB 保存原始字节。例如仅含 INTEGER 主键和 BLOB 的两列表，BLOB 最大为 `64 MiB - 19` 字节。
 
@@ -68,7 +71,7 @@ SQL → PingCAP lexer/yacc → AST → 子集检查与编译 → opcode 程序 �
 
 JOIN 的各表使用同一事务快照。未限定的列名须在当前范围内唯一。外连接用 NULL 补齐未匹配一侧，随后再应用 WHERE。分组时 NULL 属于同一组，非聚合投影须与分组表达式相同，或只引用作为分组键的列。`COUNT(*)` 计全部行，其余聚合忽略 NULL。空输入上的全局聚合返回一行，COUNT 为 0，其余为 NULL。有 GROUP BY 时空输入没有组。
 
-暂不支持 `JOIN ... USING`、`NATURAL JOIN`、`FULL OUTER JOIN`、子查询、HAVING、ROLLUP、DISTINCT、聚合嵌套和其他函数，也不支持 ALTER TABLE、外键、CHECK、复合主键、表达式索引、前缀索引、降序索引、非主键/多列自增、UPSERT、RETURNING 或保存点。
+暂不支持 `JOIN ... USING`、`NATURAL JOIN`、`FULL OUTER JOIN`、子查询、HAVING、ROLLUP、DISTINCT、聚合嵌套和其他函数，也不支持外键、CHECK、复合主键、表达式索引、前缀索引、降序索引、非主键/多列自增、RETURNING 或保存点。ALTER 的具体范围、时间语义和 GORM 限制见[结构演进与 GORM](sql-gorm-design.md)。
 
 ## 自增主键
 
@@ -90,13 +93,14 @@ INSERT 中省略主键、`NULL`、裸 `DEFAULT` 或整数 `0` 都触发生成。
 
 锁由 KV DB 管理，因此不同 Connector/连接池也协调一致。自增表的 INSERT（包括显式小 ID）及实际更新主键的 UPDATE 取得计数器 key 锁并保持到事务结束。同表事务会等待或发生 `sokv.ErrConflict`，旧快照在上限已被其他事务提交后也可能冲突；库不自动重放用户事务。不同表的计数器 key 独立，普通 SELECT、DELETE 和不修改主键的 UPDATE 不获取计数器锁，仍服从各自的行/索引/DDL 保护。这是用普通事务维护持久计数器的并发取舍。
 
-多行 VALUES 按行顺序分配，`LastInsertId()` 返回第一个自动生成值；显式值与自动值混用时，不能按 `firstID + 行序号` 推导所有主键。没有生成值的 INSERT、UPDATE、DELETE 和 DDL 返回 `ErrUnsupported`。编号不保证无空洞，且不能用来推断跨表提交顺序。[其他数据库方案与取舍](autoincrement-design.md)
+多行 VALUES 按行顺序分配，`LastInsertId()` 返回第一个自动生成值；显式值与自动值混用时，不能按 `firstID + 行序号` 推导所有主键。没有生成值的普通 INSERT、UPDATE、DELETE 和 DDL 返回 `(0, nil)`。自增表 UPSERT 更新可返回实际记录 ID，冲突跳过不返回虚构 ID。编号不保证无空洞，且不能用来推断跨表提交顺序。[其他数据库方案与取舍](autoincrement-design.md)
 
 ## 查询计划
 
 `EXPLAIN SELECT ...` 返回一行，列名为 `access` 和 `index`。主键路径显示索引名 `PRIMARY`，整表扫描返回 NULL 索引名。执行器对 SELECT、UPDATE 和 DELETE 使用相同的路径选择规则。
 
 - `primary lookup` 根据等值主键读取单行，`primary range` 根据比较界限扫描主键 Bucket。
+- `primary multi lookup` / `index multi lookup` 为可索引的 IN 列表合并多个候选集合，去重后保留原 WHERE 过滤；NOT IN 通常扫描或使用其他范围条件。NULL 和不兼容的参数类型不被错误当作普通索引键。
 - `index lookup` 使用完整的非 NULL 唯一键直接查询索引 Bucket，`index range` 使用二级索引最左列的等值、`IS NULL` 或范围界限。复合索引可使用连续等值列，并在下一列使用范围。例如索引 `(team, score)` 可处理 `team = ? AND score >= ?`。
 - `table scan` 扫描表 Bucket。此路径处理存在潜在计算错误的 AND 子表达式、OR、列间比较以及只有混合 INTEGER/REAL 比较的查询。混合数值比较按精确值执行。
 - `constant` 来自无 FROM 的 SELECT，`empty` 表示主键条件不可能匹配已存键。
@@ -122,23 +126,24 @@ INSERT 中省略主键、`NULL`、裸 `DEFAULT` 或整数 `0` 都触发生成。
 
 ## 存储与边界
 
-默认 Bucket 的 `\x00sokv.sql/v1/m/<表名>` 键保存表和索引定义。顶层 `\x00sokv.sql/v1/t/<表名>` Bucket 以主键存放行，每个二级索引使用一个表内子 Bucket。索引值保存主键，索引键由有序列编码组成，允许重复的键在末尾追加主键以区分行。索引列中的 NULL 排在非 NULL 值前，REAL 索引将正负零编码成同一个索引值。应用自有 KV 数据可使用其他名字，应把 `\x00sokv.sql/v1/` 前缀下的键和 Bucket 留给 SQL 层。
+默认 Bucket 的 `\x00sokv.sql/v1/m/<表名>` 键保存表和索引定义。顶层 `\x00sokv.sql/v1/t/<物理表标识>` Bucket 以主键存放行；默认标识为建表名，重命名后由 catalog 保留原标识，新建同名表必要时分配独立标识。，每个二级索引使用一个表内子 Bucket。索引值保存主键，索引键由有序列编码组成，允许重复的键在末尾追加主键以区分行。索引列中的 NULL 排在非 NULL 值前，REAL 索引将正负零编码成同一个索引值。应用自有 KV 数据可使用其他名字，应把 `\x00sokv.sql/v1/` 前缀下的键和 Bucket 留给 SQL 层。
 
-支持多棵树的 KV 格式在打开旧文件时返回格式错误。使用对应旧版本导出数据，再导入新文件。SQL catalog 新写入为 v4，可读取 v3；旧 v3 表仍须显式提供主键，修改其索引定义时将 catalog 写为 v4。旧程序拒绝 v4，避免忽略自增属性。旧 JSON 和 v2 目录记录仍返回 `ErrStorageFormat`。此次自增功能不修改 KV 页/WAL 格式或行值格式。
+支持多棵树的 KV 格式在打开旧文件时返回格式错误。使用对应旧版本导出数据，再导入新文件。SQL catalog 新写入为 v5，可读取 v3/v4；旧表不会自动获得自增属性。旧程序拒绝 v5，避免忽略物理列布局或重命名后的 Bucket 标识。旧 JSON 和 v2 目录记录仍返回 `ErrStorageFormat`。行头版本仍为 v2，新增时间类型编码；KV 页/WAL 格式不变。v5 布局扩展见[结构演进](sql-gorm-design.md)。
 
 记录值中的多字节整数采用 little-endian。INTEGER 键翻转符号位并按 big-endian 写入。REAL 键使用保持数值顺序的符号变换，TEXT/BLOB 索引键使用带终止符的零字节转义。
 
 | 记录 | 二进制布局 |
 | --- | --- |
-| 行 | `SKR` + 版本 byte `2` + 列数 uint16 + `ceil(列数/8)` 字节 NULL 位图 + 按 schema 顺序排列的非 NULL 值 |
-| catalog | `SKS` + 版本 byte `4`（兼容读取 `3`） + 列数 uint16 + 主键列序号 uint16 + 各列描述 + 索引数 uint16 + 各索引描述 |
+| 行 | `SKR` + 版本 byte `2` + 列数 uint16 + `ceil(列数/8)` 字节 NULL 位图 + 按物理槽位顺序排列的非 NULL 值 |
+| catalog | `SKS` + 版本 byte `5`（兼容读取 `3/4`） + 列数 uint16 + 主键列序号 uint16 + 各列描述 + v5 物理布局扩展 + 索引数 uint16 + 各索引描述 |
 | 列描述 | 名字字节数 uint8 + UTF-8 名字 + 类型 byte + 标志 byte + 可选非 NULL 默认值 |
 | 索引描述 | 名字字节数 uint8 + UTF-8 名字 + UNIQUE 标志 byte（0/1） + 索引列数 uint16 + 各列序号 uint16 |
 | INTEGER / REAL | 8 字节二补码 / IEEE-754 位模式；保留 int64 极值和浮点负零 |
 | BOOLEAN | 1 字节，只有 0/1 合法 |
+| TIMESTAMP / DATE | int64 Unix 秒 + uint32 纳秒，共 12 字节；DATE 限 UTC 零点 |
 | TEXT / BLOB | uint32 字节长度 + 原始字节；TEXT 必须是有效 UTF-8 |
 
-类型编号依次为 INTEGER=1、REAL=2、TEXT=3、BOOLEAN=4、BLOB=5。列标志 bit 0 表示 NOT NULL，bit 1 表示存在 DEFAULT，bit 2 表示 DEFAULT NULL，v4 的 bit 3 表示 AUTO_INCREMENT；其余位必须为 0，v3 也拒绝 bit 3。NULL 位图中第 i 列对应 bit `i % 8`，1 表示 NULL，最后一个字节的未使用位必须为 0。没有默认值、DEFAULT NULL、空字符串和空 BLOB 分别表示。
+类型编号为 INTEGER=1、REAL=2、TEXT=3、BOOLEAN=4、BLOB=5、TIMESTAMP=6、DATE=7。列标志 bit 0 表示 NOT NULL，bit 1 表示存在 DEFAULT，bit 2 表示 DEFAULT NULL，v4/v5 的 bit 3 表示 AUTO_INCREMENT；其余位必须为 0，v3 也拒绝 bit 3。NULL 位图中第 i 列对应 bit `i % 8`，1 表示 NULL，最后一个字节的未使用位必须为 0。没有默认值、DEFAULT NULL、空字符串和空 BLOB 分别表示。
 
 编码先验证并计算总长度，一次分配行缓冲区。解码在分配变长字段前检查长度，并拒绝截断、尾随字节、无效类型/标志、NOT NULL 违例、非法 UTF-8 和非有限浮点值。解码后的 TEXT/BLOB 不借用输入缓冲区，避免上层持有或修改数据时产生别名问题。数据完整性继续依赖 KV 页/WAL 的校验。
 
@@ -148,7 +153,7 @@ INSERT 中省略主键、`NULL`、裸 `DEFAULT` 或整数 `0` 都触发生成。
 
 ## 表结构保护与提交发布
 
-SQL 使用 `Bucket.Protect()` 共享保护、`Bucket.ProtectExclusive()` 独占保护；它们属于 KV DB 实例而不是某个 SQL Connector，因此多个连接池也遵守同一套规则。普通 Bucket 写入自动保护本 Bucket 和祖先，索引子 Bucket 的写入也会被表的独占保护覆盖。自增列以 catalog v4 标志描述，原生 KV 不应直接修改 SQL 的保留命名空间。
+SQL 使用 `Bucket.Protect()` 共享保护、`Bucket.ProtectExclusive()` 独占保护；它们属于 KV DB 实例而不是某个 SQL Connector，因此多个连接池也遵守同一套规则。普通 Bucket 写入自动保护本 Bucket 和祖先，索引子 Bucket 的写入也会被表的独占保护覆盖。自增列仍使用 catalog 列标志 bit 3 描述，原生 KV 不应直接修改 SQL 的保留命名空间。
 
 每棵树在内存中记录最后一次受保护提交、最后一次独占提交的时间戳。成功提交在 `stateMu` 内推进时钟、发布这两个时间戳和 MVCC 状态，然后释放保护。共享保护拒绝快照之后的独占变更；独占保护还拒绝快照之后的共享写入，以及任何其他尚未结束的写事务。失败、回滚和结果不确定的事务不发布成功时间戳。只读事务不获取这些保护。
 

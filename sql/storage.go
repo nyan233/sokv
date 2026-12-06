@@ -43,6 +43,12 @@ type schema struct {
 	Columns []column
 	Primary int
 	Indexes []indexSchema
+	// A layout is created on first ALTER. Slots map logical columns to stable
+	// physical positions; Physical.Default is the immutable missing-row value.
+	Physical []column
+	Slots    []int
+	MinWidth int
+	Bucket   string
 }
 
 func catalogKey(table string) []byte { return []byte(namespace + "m/" + table) }
@@ -81,6 +87,8 @@ func normalize(c column, value driver.Value) (driver.Value, error) {
 	case "TEXT":
 		v, yes := value.(string)
 		ok = yes && utf8.ValidString(v)
+	case "TIMESTAMP", "DATE":
+		return normalizeTime(value, c.Kind == "DATE")
 	case "BLOB":
 		v, yes := value.([]byte)
 		if yes && v == nil {
@@ -129,7 +137,11 @@ func loadTable(tx *sokv.Transaction, table string, write bool) (*schema, *sokv.B
 	if err != nil {
 		return nil, nil, err
 	}
-	bucket, err := tx.Bucket(tableBucketName(table))
+	bucketName := table
+	if s.Bucket != "" {
+		bucketName = s.Bucket
+	}
+	bucket, err := tx.Bucket(tableBucketName(bucketName))
 	if err != nil {
 		return nil, nil, err
 	}

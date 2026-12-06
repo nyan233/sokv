@@ -125,7 +125,7 @@ func TestDDLAndDML(t *testing.T) {
 	}
 	r, err := db.Exec(`UPDATE users SET age = 19 WHERE id = 99`)
 	must(t, err)
-	if _, err = r.LastInsertId(); !errors.Is(err, sokvsql.ErrUnsupported) {
+	if id, err := r.LastInsertId(); err != nil || id != 0 {
 		t.Fatal(err)
 	}
 	exec(t, db, `DROP TABLE users`)
@@ -467,7 +467,7 @@ func TestRejectedStatementsAndConstraints(t *testing.T) {
 			}
 		})
 	}
-	for _, v := range []any{math.NaN(), math.Inf(1), time.Now(), sql.Named("id", 1)} {
+	for _, v := range []any{math.NaN(), math.Inf(1), time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), sql.Named("id", 1)} {
 		if err := db.QueryRow(`SELECT ?`, v).Scan(new(any)); err == nil {
 			t.Fatalf("accepted %T: %v", v, v)
 		}
@@ -668,8 +668,8 @@ func TestCompilerRejectsUnsupportedASTBeforeMutation(t *testing.T) {
 		`DELETE FROM t WHERE id = 1 RETURNING id`, `DELETE t FROM t`,
 		`UPDATE t SET n = 99 LIMIT 1`, `UPDATE IGNORE t SET n = 99`, `UPDATE t SET n = 99 ORDER BY id`,
 		`UPDATE t AS x SET n = 99`, `UPDATE t, t AS x SET t.n = 99`,
-		`INSERT IGNORE INTO t VALUES (1, 99)`, `REPLACE INTO t VALUES (1, 99)`,
-		`INSERT INTO t VALUES (1, 99) ON DUPLICATE KEY UPDATE n = 99`, `INSERT INTO t SELECT 3, 30`,
+		`REPLACE INTO t VALUES (1, 99)`,
+		`INSERT INTO t SELECT 3, 30`,
 		`DROP TABLE t, missing`, `CREATE TABLE copy LIKE t`, `CREATE TABLE copy AS SELECT * FROM t`,
 		`CREATE TEMPORARY TABLE tmp (id INTEGER PRIMARY KEY)`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER CHECK(n > 0))`,
@@ -691,7 +691,7 @@ func TestCompilerRejectsUnsupportedASTBeforeMutation(t *testing.T) {
 	for _, q := range []string{
 		`SELECT * FROM t FOR UPDATE`, `SELECT * FROM t LOCK IN SHARE MODE`,
 		`SELECT DISTINCT n FROM t`, `SELECT n, COUNT(*) FROM t GROUP BY n HAVING COUNT(*) > 1`,
-		`SELECT * FROM t WHERE id IN (1, 2)`, `SELECT CASE WHEN TRUE THEN 1 ELSE 2 END`,
+		`SELECT * FROM t WHERE id IN (SELECT id FROM t)`, `SELECT CASE WHEN TRUE THEN 1 ELSE 2 END`,
 		`SELECT * FROM t UNION SELECT * FROM t`, `WITH x AS (SELECT * FROM t) SELECT * FROM x`,
 		`SELECT * FROM t INTO OUTFILE 'unexpected-output'`, `SELECT COUNT(DISTINCT 1) FROM t`,
 		`SELECT * FROM t ORDER BY 1`, `SELECT * FROM t USE INDEX (PRIMARY)`,
@@ -828,7 +828,7 @@ func TestBinaryTableStorageReopenAndFormatRejection(t *testing.T) {
 	defer raw.Close()
 	catalog, found, err := raw.Get([]byte("\x00sokv.sql/v1/m/binary_rows"))
 	must(t, err)
-	if !found || !bytes.HasPrefix(catalog, []byte("SKS\x04")) {
+	if !found || !bytes.HasPrefix(catalog, []byte("SKS\x05")) {
 		t.Fatalf("catalog is not binary: %x", catalog)
 	}
 	table, err := raw.Bucket([]byte("\x00sokv.sql/v1/t/binary_rows"))
