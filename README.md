@@ -143,7 +143,7 @@ Apple M1 Pro / macOS，20,000 条约 1 KiB 记录，预热后每轮 500,000 次�
 ## 接下来
 
 - [KV 使用指南](docs/kv-guide.md)：事务、冲突处理、配置、泛型接口与测试命令。
-- [SQL 快速上手](sql/README.md)：基础 DDL/DML、参数查询与 `database/sql`。
+- [SQL 快速上手](sql/README.md)：基础 DDL/DML、自增主键、参数查询与 `database/sql`。
 - [存储设计](docs/storage-overview.md)：B-link Tree、MVCC、ARIES、I/O 与当前限制；[详细不变量](docs/storage-design.md)。
 - [论文与优化记录](docs/blink-write-paper-review.md)：论文来源、已采用的思路、代码位置、实测结果及尚未实现的方向。
 - [SQL 设计](docs/sql-design.md)：支持的语法、事务语义、执行过程与二进制格式。

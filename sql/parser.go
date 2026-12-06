@@ -264,6 +264,8 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 					}
 				case ast.ColumnOptionNotNull:
 					d.column.NotNull = true
+				case ast.ColumnOptionAutoIncrement:
+					d.column.AutoIncrement = true
 				case ast.ColumnOptionNull:
 				case ast.ColumnOptionUniqKey:
 					p.indexes = append(p.indexes, indexDefinition{name: d.column.Name, columns: []string{d.column.Name}, unique: true})
@@ -273,7 +275,7 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 						return err
 					}
 				default:
-					return unsupported("column constraints/options other than PRIMARY KEY, UNIQUE, NULL, NOT NULL and DEFAULT")
+					return unsupported("column constraints/options other than PRIMARY KEY, UNIQUE, NULL, NOT NULL, DEFAULT and AUTO_INCREMENT")
 				}
 			}
 			if seen[ast.ColumnOptionNull] && seen[ast.ColumnOptionNotNull] {
@@ -376,11 +378,11 @@ func (c *compiler) statement(node ast.StmtNode, p *program) error {
 			return unsupported("INSERT without VALUES")
 		}
 		for _, row := range n.Lists {
-			if len(row) == 0 {
-				return unsupported("empty VALUES tuples")
-			}
 			values := make([]*expression, len(row))
 			for i, x := range row {
+				if def, ok := x.(*ast.DefaultExpr); ok && def.Name == nil {
+					continue // A nil VALUES expression uses this column's default.
+				}
 				values[i], err = c.expression(x)
 				if err != nil {
 					return err

@@ -2,7 +2,7 @@
 // Use database/sql.OpenDB(NewConnector(kv)) or OpenReadWritePools(kv).
 // The caller retains ownership of kv.
 // Transactions use begin-time MVCC snapshots and see their own writes. SQL
-// writers lock row/index keys and share schema guards; DDL excludes table writers.
+// writers lock row/index/counter keys and share schema guards; DDL excludes writers.
 // An execution error aborts the entire transaction;
 // there are no implicit retries or statement savepoints. See README.md for the
 // supported SQL grammar and isolation limitations.
@@ -204,17 +204,17 @@ func bind(st *program, values []driver.NamedValue) ([]driver.Value, error) {
 
 // run owns the connection throughout a statement. Materialized query results do
 // not retain a KV transaction in autocommit mode, even if callers abandon Rows.
-func (c *connection) run(ctx context.Context, query string, st *program, values []driver.NamedValue, wantRows bool) (int64, *queryResult, error) {
+func (c *connection) run(ctx context.Context, query string, st *program, values []driver.NamedValue, wantRows bool) (result, *queryResult, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.check(); err != nil {
-		return 0, nil, err
+		return result{}, nil, err
 	}
-	fail := func(err error) (int64, *queryResult, error) {
+	fail := func(err error) (result, *queryResult, error) {
 		if c.active != nil {
 			err = c.active.abort(err)
 		}
-		return 0, nil, err
+		return result{}, nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return fail(err)
@@ -240,19 +240,19 @@ func (c *connection) run(ctx context.Context, query string, st *program, values 
 		raw, err := c.db.BeginWithOptions(txCtx, sokv.TransactionOptions{ReadOnly: wantRows, Concurrency: sokv.Pessimistic})
 		if err != nil {
 			cancel()
-			return 0, nil, err
+			return result{}, nil, err
 		}
 		s = &session{raw: raw, cancel: cancel}
 		defer cancel()
 	}
 	stop := context.AfterFunc(ctx, s.cancel)
 	defer stop()
-	affected, result, err := execute(ctx, s.raw, st, args, wantRows)
+	affected, queried, err := execute(ctx, s.raw, st, args, wantRows)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		err = errors.Join(ctxErr, err)
 	}
 	if err != nil {
-		return 0, nil, s.abort(err)
+		return result{}, nil, s.abort(err)
 	}
 	if autocommit {
 		if wantRows {
@@ -261,10 +261,10 @@ func (c *connection) run(ctx context.Context, query string, st *program, values 
 			err = s.raw.Commit()
 		}
 		if err != nil {
-			return 0, nil, errors.Join(err, s.raw.Close())
+			return result{}, nil, errors.Join(err, s.raw.Close())
 		}
 	}
-	return affected, result, nil
+	return affected, queried, nil
 }
 
 func (c *connection) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
@@ -272,7 +272,7 @@ func (c *connection) ExecContext(ctx context.Context, query string, args []drive
 	if err != nil {
 		return nil, err
 	}
-	return result(n), nil
+	return n, nil
 }
 func (c *connection) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	_, r, err := c.run(ctx, query, nil, args, true)
@@ -343,7 +343,7 @@ func (p *prepared) ExecContext(ctx context.Context, args []driver.NamedValue) (d
 	if err != nil {
 		return nil, err
 	}
-	return result(n), nil
+	return n, nil
 }
 func (p *prepared) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
 	if p.closed.Load() {
@@ -356,12 +356,18 @@ func (p *prepared) QueryContext(ctx context.Context, args []driver.NamedValue) (
 	return &rows{result: r}, nil
 }
 
-type result int64
+type result struct {
+	affected int64
+	insertID int64
+}
 
 func (r result) LastInsertId() (int64, error) {
-	return 0, fmt.Errorf("%w: no generated IDs; supply a primary key", ErrUnsupported)
+	if r.insertID == 0 {
+		return 0, fmt.Errorf("%w: this statement generated no ID", ErrUnsupported)
+	}
+	return r.insertID, nil
 }
-func (r result) RowsAffected() (int64, error) { return int64(r), nil }
+func (r result) RowsAffected() (int64, error) { return r.affected, nil }
 
 type rows struct {
 	result *queryResult

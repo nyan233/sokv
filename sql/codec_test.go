@@ -218,6 +218,35 @@ func TestBinaryRowSizeLimit(t *testing.T) {
 	}
 }
 
+func TestAutoIncrementSchemaVersionCompatibility(t *testing.T) {
+	// Fixed catalog emitted by v3: one NOT NULL INTEGER primary key named id.
+	legacy := []byte{'S', 'K', 'S', 3, 1, 0, 0, 0, 2, 'i', 'd', 1, 1, 0, 0}
+	s, err := decodeSchema(legacy)
+	codecMust(t, err)
+	if s.Version != sqlStorageVersion || s.Primary != 0 || s.Columns[0].AutoIncrement {
+		t.Fatalf("legacy catalog changed meaning: %+v", s)
+	}
+	s.Columns[0].AutoIncrement = true
+	encoded, err := encodeSchema(s)
+	codecMust(t, err)
+	decoded, err := decodeSchema(encoded)
+	codecMust(t, err)
+	if encoded[3] != 4 || !reflect.DeepEqual(s, decoded) {
+		t.Fatalf("AUTO_INCREMENT catalog round trip: %+v", decoded)
+	}
+	for _, change := range []func([]byte){
+		func(data []byte) { data[3] = 3 }, // Old catalog cannot carry new flags.
+		func(data []byte) { data[12] |= 16 },
+		func(data []byte) { data[11] = 3 }, // TEXT cannot auto increment.
+	} {
+		data := bytes.Clone(encoded)
+		change(data)
+		if _, err := decodeSchema(data); !errors.Is(err, sokv.ErrCorrupt) {
+			t.Fatalf("accepted invalid auto-increment descriptor: %v", err)
+		}
+	}
+}
+
 func FuzzBinaryStorage(f *testing.F) {
 	s := codecSchema()
 	row, _ := encodeRow(s, []driver.Value{int64(math.MinInt64), "测试", 0.5, true, []byte{0, 255}})

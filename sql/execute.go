@@ -63,7 +63,7 @@ func buildSchema(st *program, args []driver.Value) (*schema, error) {
 	return s, nil
 }
 
-func insertRows(ctx context.Context, table *sokv.Bucket, st *program, s *schema, args []driver.Value) (int64, error) {
+func insertRows(ctx context.Context, tx *sokv.Transaction, table *sokv.Bucket, st *program, s *schema, args []driver.Value) (result, error) {
 	var targets []int
 	if len(st.columns) == 0 {
 		for i := range s.Columns {
@@ -73,12 +73,12 @@ func insertRows(ctx context.Context, table *sokv.Bucket, st *program, s *schema,
 		seen := make(map[string]bool)
 		for _, name := range st.columns {
 			if seen[name] {
-				return 0, fmt.Errorf("%w: duplicate column %s", ErrConstraint, name)
+				return result{}, fmt.Errorf("%w: duplicate column %s", ErrConstraint, name)
 			}
 			seen[name] = true
 			i, err := s.index(name)
 			if err != nil {
-				return 0, err
+				return result{}, err
 			}
 			targets = append(targets, i)
 		}
@@ -91,49 +91,71 @@ func insertRows(ctx context.Context, table *sokv.Bucket, st *program, s *schema,
 	}
 	indexes, err := openIndexes(table, s)
 	if err != nil {
-		return 0, err
+		return result{}, err
 	}
+	counter, err := openSequence(tx, st.table, s)
+	if err != nil {
+		return result{}, err
+	}
+	var out result
 	for _, exprs := range st.values {
 		if err := ctx.Err(); err != nil {
-			return 0, err
+			return result{}, err
 		}
-		if len(exprs) != len(targets) {
-			return 0, fmt.Errorf("%w: INSERT column/value count mismatch", ErrConstraint)
+		if len(exprs) != len(targets) && !(len(exprs) == 0 && len(st.columns) == 0) {
+			return result{}, fmt.Errorf("%w: INSERT column/value count mismatch", ErrConstraint)
 		}
 		row := slices.Clone(defaults)
 		for i, x := range exprs {
+			if x == nil {
+				continue // DEFAULT uses the initialized default value.
+			}
 			if err := validateExpr(x, &schema{}); err != nil {
-				return 0, err
+				return result{}, err
 			}
 			v, err := (evaluation{args: args}).eval(x)
 			if err != nil {
-				return 0, err
+				return result{}, err
 			}
 			row[targets[i]] = v
 		}
+		if counter != nil {
+			id, generated, err := counter.insert(row[s.Primary])
+			if err != nil {
+				return result{}, err
+			}
+			row[s.Primary] = id
+			if generated && out.insertID == 0 {
+				out.insertID = id
+			}
+		}
 		data, err := encodeRow(s, row)
 		if err != nil {
-			return 0, err
+			return result{}, err
 		}
 		key, err := rowKey(row[s.Primary])
 		if err != nil {
-			return 0, err
+			return result{}, err
 		}
 		_, exists, err := table.Get(key)
 		if err != nil {
-			return 0, err
+			return result{}, err
 		}
 		if exists {
-			return 0, fmt.Errorf("%w: duplicate primary key", ErrConstraint)
+			return result{}, fmt.Errorf("%w: duplicate primary key", ErrConstraint)
 		}
 		if err = changeIndexes(indexes, storedRow{}, storedRow{key, row}); err != nil {
-			return 0, err
+			return result{}, err
 		}
 		if _, err = table.Put(key, data); err != nil {
-			return 0, err
+			return result{}, err
 		}
 	}
-	return int64(len(st.values)), nil
+	if err := counter.flush(); err != nil {
+		return result{}, err
+	}
+	out.affected = int64(len(st.values))
+	return out, nil
 }
 
 type queryResult struct {
@@ -158,18 +180,18 @@ type vm struct {
 	groupProjections      []projection
 	targets, orderColumns []int
 	limit, offset         int64
-	affected              int64
+	affected, insertID    int64
 	result                *queryResult
 }
 
-func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []driver.Value, wantRows bool) (int64, *queryResult, error) {
+func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []driver.Value, wantRows bool) (result, *queryResult, error) {
 	if p.query != wantRows {
-		return 0, nil, unsupported("use Query for SELECT/EXPLAIN and Exec for DDL/DML")
+		return result{}, nil, unsupported("use Query for SELECT/EXPLAIN and Exec for DDL/DML")
 	}
 	v := &vm{ctx: ctx, tx: tx, p: p, args: args, schema: &schema{}, where: p.where, limit: -1, result: &queryResult{}}
 	for _, op := range p.code {
 		if err := ctx.Err(); err != nil {
-			return 0, nil, err
+			return result{}, nil, err
 		}
 		var err error
 		switch op {
@@ -203,7 +225,9 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 		case opProject:
 			err = v.project()
 		case opInsert:
-			v.affected, err = insertRows(ctx, v.table, p, v.schema, args)
+			var inserted result
+			inserted, err = insertRows(ctx, tx, v.table, p, v.schema, args)
+			v.affected, v.insertID = inserted.affected, inserted.insertID
 		case opUpdate:
 			err = v.update()
 		case opDelete:
@@ -220,10 +244,10 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 			err = unsupported(fmt.Sprintf("invalid relational opcode %d", op))
 		}
 		if err != nil {
-			return 0, nil, err
+			return result{}, nil, err
 		}
 	}
-	return v.affected, v.result, nil
+	return result{affected: v.affected, insertID: v.insertID}, v.result, nil
 }
 
 func (v *vm) create() error {
@@ -257,12 +281,17 @@ func (v *vm) create() error {
 			return err
 		}
 	}
+	if s.Columns[s.Primary].AutoIncrement {
+		if err := createSequence(v.tx, v.p.table); err != nil {
+			return err
+		}
+	}
 	_, err = v.tx.Put(catalogKey(v.p.table), data)
 	return err
 }
 
 func (v *vm) dropTable() error {
-	_, table, err := loadTable(v.tx, v.p.table, true)
+	s, table, err := loadTable(v.tx, v.p.table, true)
 	if v.p.conditional && errors.Is(err, ErrTableNotFound) {
 		return nil
 	}
@@ -271,6 +300,15 @@ func (v *vm) dropTable() error {
 	}
 	if err := table.ProtectExclusive(); err != nil {
 		return err
+	}
+	counter, err := openSequence(v.tx, v.p.table, s)
+	if err != nil {
+		return err
+	}
+	if counter != nil {
+		if _, _, err := counter.bucket.Delete(counter.key); err != nil {
+			return err
+		}
 	}
 	if err := v.tx.DeleteBucket(tableBucketName(v.p.table)); err != nil {
 		return err
@@ -481,6 +519,13 @@ func (v *vm) update() error {
 	if err != nil {
 		return err
 	}
+	var counter *sequence
+	if len(v.rows) > 0 && slices.Contains(v.targets, v.schema.Primary) {
+		counter, err = openSequence(v.tx, v.p.table, v.schema)
+		if err != nil {
+			return err
+		}
+	}
 	for _, row := range v.rows {
 		if err := v.ctx.Err(); err != nil {
 			return err
@@ -496,6 +541,9 @@ func (v *vm) update() error {
 		data, err := encodeRow(v.schema, updated)
 		if err != nil {
 			return err
+		}
+		if counter != nil {
+			counter.value = max(counter.value, updated[v.schema.Primary].(int64))
 		}
 		key, err := rowKey(updated[v.schema.Primary])
 		if err != nil {
@@ -521,7 +569,7 @@ func (v *vm) update() error {
 		}
 		v.affected++
 	}
-	return nil
+	return counter.flush()
 }
 
 func (v *vm) delete() error {

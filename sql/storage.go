@@ -30,11 +30,12 @@ var (
 const namespace = "\x00sokv.sql/v1/"
 
 type column struct {
-	Name       string
-	Kind       string
-	NotNull    bool
-	HasDefault bool
-	Default    driver.Value
+	Name          string
+	Kind          string
+	NotNull       bool
+	AutoIncrement bool
+	HasDefault    bool
+	Default       driver.Value
 }
 
 type schema struct {

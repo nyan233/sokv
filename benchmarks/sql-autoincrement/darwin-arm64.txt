@@ -1,0 +1,54 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv/sql
+cpu: Apple M1 Pro
+BenchmarkSQLAutoIncrement/explicit/rows1-10         	     500	   4687735 ns/op	         1.000 rows/op	       213.3 rows/s	   55213 B/op	      82 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/explicit/rows1-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-1370770093
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-452459361
+BenchmarkSQLAutoIncrement/explicit/rows1-10         	     500	   4697825 ns/op	         1.000 rows/op	       212.9 rows/s	   55198 B/op	      82 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/explicit/rows1-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-4064428103
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-1736644058
+BenchmarkSQLAutoIncrement/explicit/rows1-10         	     500	   4681785 ns/op	         1.000 rows/op	       213.6 rows/s	   55206 B/op	      82 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/explicit/rows1-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-3807267988
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-2294138633
+BenchmarkSQLAutoIncrement/auto/rows1-10             	     500	   4765977 ns/op	         1.000 rows/op	       209.8 rows/s	   83119 B/op	     124 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/auto/rows1-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-3486790087
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-4089046685
+BenchmarkSQLAutoIncrement/auto/rows1-10             	     500	   4727676 ns/op	         1.000 rows/op	       211.5 rows/s	   83118 B/op	     124 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/auto/rows1-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-4203308455
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-979281473
+BenchmarkSQLAutoIncrement/auto/rows1-10             	     500	   4789985 ns/op	         1.000 rows/op	       208.8 rows/s	   83117 B/op	     124 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/auto/rows1-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-500001632
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-4218521888
+BenchmarkSQLAutoIncrement/explicit/rows64-10        	     500	   5657672 ns/op	        64.00 rows/op	     11312 rows/s	 3665024 B/op	    2275 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/explicit/rows64-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-1868556430
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-2480103881
+BenchmarkSQLAutoIncrement/explicit/rows64-10        	     500	   5655321 ns/op	        64.00 rows/op	     11317 rows/s	 3655335 B/op	    2274 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/explicit/rows64-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-1684038371
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-2170741458
+BenchmarkSQLAutoIncrement/explicit/rows64-10        	     500	   5633612 ns/op	        64.00 rows/op	     11360 rows/s	 3652916 B/op	    2274 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/explicit/rows64-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-2591184774
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-3228150816
+BenchmarkSQLAutoIncrement/auto/rows64-10            	     500	   5723883 ns/op	        64.00 rows/op	     11181 rows/s	 3687668 B/op	    2315 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/auto/rows64-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-4164384537
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-368780657
+BenchmarkSQLAutoIncrement/auto/rows64-10            	     500	   5657717 ns/op	        64.00 rows/op	     11312 rows/s	 3668333 B/op	    2315 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/auto/rows64-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-4271928315
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-960289722
+BenchmarkSQLAutoIncrement/auto/rows64-10            	     500	   5679925 ns/op	        64.00 rows/op	     11268 rows/s	 3653852 B/op	    2315 allocs/op
+--- BENCH: BenchmarkSQLAutoIncrement/auto/rows64-10
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-1272138768
+    autoincrement_benchmark_test.go:20: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sql-storage-1040791228
+PASS
+ok  	github.com/nyan233/sokv/sql	32.870s

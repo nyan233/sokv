@@ -674,7 +674,7 @@ func TestCompilerRejectsUnsupportedASTBeforeMutation(t *testing.T) {
 		`CREATE TEMPORARY TABLE tmp (id INTEGER PRIMARY KEY)`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER CHECK(n > 0))`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER REFERENCES t(id))`,
-		`CREATE TABLE extra (id INTEGER PRIMARY KEY AUTO_INCREMENT)`,
+		`CREATE TABLE extra (id TEXT PRIMARY KEY AUTO_INCREMENT)`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n INTEGER GENERATED ALWAYS AS (id + 1))`,
 		`CREATE TABLE extra (id INTEGER PRIMARY KEY, n TEXT, INDEX(n(3)))`,
 		`CREATE TABLE extra (id INTEGER, n INTEGER, PRIMARY KEY(id, n))`,
@@ -828,7 +828,7 @@ func TestBinaryTableStorageReopenAndFormatRejection(t *testing.T) {
 	defer raw.Close()
 	catalog, found, err := raw.Get([]byte("\x00sokv.sql/v1/m/binary_rows"))
 	must(t, err)
-	if !found || !bytes.HasPrefix(catalog, []byte("SKS\x03")) {
+	if !found || !bytes.HasPrefix(catalog, []byte("SKS\x04")) {
 		t.Fatalf("catalog is not binary: %x", catalog)
 	}
 	table, err := raw.Bucket([]byte("\x00sokv.sql/v1/t/binary_rows"))

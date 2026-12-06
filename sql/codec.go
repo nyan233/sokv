@@ -11,9 +11,9 @@ import (
 	"github.com/nyan233/sokv"
 )
 
-// Catalog v3 describes bucket-backed tables and their indexes. Row values use
-// the same encoding as before, independently of the catalog and the KV format.
-const sqlStorageVersion = 3
+// Catalog v4 adds AUTO_INCREMENT column flags. The reader also accepts v3;
+// row values and the KV format are unchanged.
+const sqlStorageVersion = 4
 const rowStorageVersion = 2
 const rowHeaderSize = 6    // SKR, version, uint16 column count
 const schemaHeaderSize = 8 // SKS, version, uint16 column count, uint16 primary index
@@ -254,11 +254,14 @@ func validateSchema(s *schema) error {
 		return fmt.Errorf("%w: invalid SQL schema header", ErrConstraint)
 	}
 	seen := make(map[string]bool, len(s.Columns))
-	for _, c := range s.Columns {
+	for i, c := range s.Columns {
 		if !validName(c.Name) || seen[c.Name] || kindTag(c.Kind) == 0 {
 			return fmt.Errorf("%w: invalid or duplicate SQL column", ErrConstraint)
 		}
 		seen[c.Name] = true
+		if c.AutoIncrement && (i != s.Primary || c.Kind != "INTEGER" || c.HasDefault) {
+			return fmt.Errorf("%w: AUTO_INCREMENT requires an INTEGER PRIMARY KEY without a DEFAULT", ErrConstraint)
+		}
 		if !c.HasDefault && c.Default != nil {
 			return fmt.Errorf("%w: default without presence flag", ErrConstraint)
 		}
@@ -327,6 +330,9 @@ func encodeSchema(s *schema) ([]byte, error) {
 		if c.NotNull {
 			flags |= 1
 		}
+		if c.AutoIncrement {
+			flags |= 8
+		}
 		if c.HasDefault {
 			flags |= 2
 			if c.Default == nil {
@@ -356,7 +362,11 @@ func encodeSchema(s *schema) ([]byte, error) {
 }
 
 func decodeSchema(data []byte) (*schema, error) {
-	if err := checkHeader(data, "SKS", schemaHeaderSize, sqlStorageVersion); err != nil {
+	version := byte(sqlStorageVersion)
+	if len(data) >= schemaHeaderSize && data[3] == 3 {
+		version = 3
+	}
+	if err := checkHeader(data, "SKS", schemaHeaderSize, version); err != nil {
 		return nil, err
 	}
 	n, primary := int(binary.LittleEndian.Uint16(data[4:])), int(binary.LittleEndian.Uint16(data[6:]))
@@ -379,10 +389,14 @@ func decodeSchema(data []byte) (*schema, error) {
 			return nil, r.err
 		}
 		kind, flags := tagKind(info[0]), info[1]
-		if kind == "" || flags & ^byte(7) != 0 || flags&4 != 0 && flags&2 == 0 {
+		allowed := byte(15)
+		if version == 3 {
+			allowed = 7
+		}
+		if kind == "" || flags & ^allowed != 0 || flags&4 != 0 && flags&2 == 0 {
 			return nil, fmt.Errorf("%w: invalid SQL column descriptor", sokv.ErrCorrupt)
 		}
-		c := column{Name: string(name), Kind: kind, NotNull: flags&1 != 0, HasDefault: flags&2 != 0}
+		c := column{Name: string(name), Kind: kind, NotNull: flags&1 != 0, HasDefault: flags&2 != 0, AutoIncrement: flags&8 != 0}
 		if c.HasDefault && flags&4 == 0 {
 			c.Default = r.scalar(c)
 			if r.err != nil {
