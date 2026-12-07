@@ -100,7 +100,7 @@ func writeBuckets(ctx context.Context, db *sokv.DB) error {
 在上面的 `main` 中调用 `writeBuckets(context.Background(), db)` 并检查返回错误，即可输出 `user = Alice (found: true)`。
 
 - 打开已有 Bucket：`tx.Bucket(name)`，缺失返回 `nil, nil`；只读事务也可使用。
-- 扫描与删除键：`bucket.Scan(start, end)`、`bucket.Delete(key)`。
+- 扫描与删除键：`bucket.Scan(start, end)`、`bucket.Delete(key)`；大量数据可用 `ScanPage` / `ScanPageReverse` [正向或倒序分页](docs/buckets.md#分页扫描)。
 - 嵌套与管理：`bucket.CreateBucketIfNotExists(name)` 创建子 Bucket，`tx.BucketNames()` 枚举顶层名称，`tx.DeleteBucket(name)` 删除整个 Bucket。
 
 Bucket 句柄只在所属事务内有效，新事务需要重新打开。普通键与子 Bucket 不能同名。[完整用法与事务语义](docs/buckets.md)。

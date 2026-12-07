@@ -41,7 +41,7 @@ Bucket 句柄属于取得它的事务，不能保存到事务之外或移交另�
 | `DeleteBucket(name)` | 事务性删除 Bucket 及其嵌套内容 |
 | `BucketNames()` | 按字节序返回可见的直接子 Bucket 名称 |
 
-`Bucket` 的 `Get`、`GetForUpdate`、`Put`、`Delete`、`Scan` 与默认树上的同名事务方法有相同返回值。`Scan(start, end)` 只返回普通 KV，区间为 `[start, end)`，`nil` 的 end 表示无上限；子 Bucket 用 `BucketNames()` 枚举。结果和普通扫描一样会收集到内存，目前没有流式 Cursor。
+`Bucket` 的 `Get`、`GetForUpdate`、`Put`、`Delete`、`Scan` 与默认树上的同名事务方法有相同返回值。`Scan(start, end)` 只返回普通 KV，区间为 `[start, end)`，`nil` 的 end 表示无上限；子 Bucket 用 `BucketNames()` 枚举。Scan 收集完整结果；大量数据可用下面的分页接口。
 
 名称与普通键一样是非空字节串，最多 `MaxKeySize` 字节。名称可以包含 NUL；不会按路径分隔符拆分。父树中的普通值与 Bucket 共用名称空间：对 Bucket 调用普通 `Get/Put/Delete/GetForUpdate`，或对普通值调用 Bucket 操作，会返回 `ErrIncompatibleValue`。不要用特殊 value 内容模拟 Bucket。
 
@@ -55,6 +55,26 @@ if err != nil { return err }
 _, err = events.Put([]byte("event-1"), []byte("started"))
 return err // 由外层决定 Commit / Rollback
 ```
+
+## 分页扫描
+
+`Transaction` 和 `Bucket` 均支持 `ScanPage(start,end,limit)` 与 `ScanPageReverse(start,end,limit)`，每批最多 limit 条普通记录（1～65536）。同一事务内保留快照和自身写入语义。倒序读取示例：
+
+```go
+var end []byte
+for {
+    rows, next, err := bucket.ScanPageReverse(nil, end, 128)
+    if err != nil { return err }
+    for _, row := range rows {
+        // 使用 row.Key 和 row.Value，当前批次按键降序。
+        _ = row
+    }
+    if next == nil { break }
+    end = next
+}
+```
+
+正向分页把 next 作为下次 start；倒序分页把 next 作为下次 end。只有 next 为 nil 才结束，空 rows 仍可能有后续批次。分页不获取范围锁，也不会改变事务冲突规则。[实现和复杂度](sql-ordered-scans.md#kv-分页)
 
 ## 并发与生命周期
 

@@ -97,16 +97,17 @@ INSERT 中省略主键、`NULL`、裸 `DEFAULT` 或整数 `0` 都触发生成。
 
 ## 查询计划
 
-`EXPLAIN SELECT ...` 返回一行，列名为 `access` 和 `index`。主键路径显示索引名 `PRIMARY`，整表扫描返回 NULL 索引名。执行器对 SELECT、UPDATE 和 DELETE 使用相同的路径选择规则。
+`EXPLAIN SELECT ...` 返回一行，列名为 `access` 和 `index`。主键路径显示索引名 `PRIMARY`，整表扫描返回 NULL 索引名。SELECT、UPDATE 和 DELETE 共用条件范围选择；单表 SELECT 另外考虑索引顺序与 LIMIT。
 
 - `primary lookup` 根据等值主键读取单行，`primary range` 根据比较界限扫描主键 Bucket。
 - `primary multi lookup` / `index multi lookup` 为可索引的 IN 列表合并多个候选集合，去重后保留原 WHERE 过滤；NOT IN 通常扫描或使用其他范围条件。NULL 和不兼容的参数类型不被错误当作普通索引键。
 - `index lookup` 使用完整的非 NULL 唯一键直接查询索引 Bucket，`index range` 使用二级索引最左列的等值、`IS NULL` 或范围界限。复合索引可使用连续等值列，并在下一列使用范围。例如索引 `(team, score)` 可处理 `team = ? AND score >= ?`。
 - `table scan` 扫描表 Bucket。此路径处理存在潜在计算错误的 AND 子表达式、OR、列间比较以及只有混合 INTEGER/REAL 比较的查询。混合数值比较按精确值执行。
 - `constant` 来自无 FROM 的 SELECT，`empty` 表示主键条件不可能匹配已存键。
+- `primary/index ordered scan`、`primary/index reverse scan` 按主键或索引顺序读取并跳过排序；`+ limit` 表示可提前停止，`+ top-n` 表示用堆筛选 OFFSET+LIMIT 行。
 - `hash join` 用于兼容列之间的简单等值连接，包括逗号连接中符合此条件的 WHERE。其余连接使用 `nested loop join`。两者均在内存中物化连接结果，EXPLAIN 显示最外层的连接策略。
 
-候选行仍由原始 WHERE 表达式过滤。索引路径在每次执行时根据事务可见的表结构和参数决定，预编译语句可以跨索引变更使用。ORDER BY 和 LIMIT 在候选行物化后执行。
+候选行仍由原始 WHERE 表达式过滤。索引路径在每次执行时根据事务可见的表结构和参数决定，预编译语句可以跨索引变更使用。单表非聚合查询分批读取：匹配索引顺序时免排序，安全条件下 LIMIT 提前停止；否则有限结果用 Top-N。JOIN、聚合和 IN 多点合并暂保留物化执行。[具体条件、错误语义与复杂度](sql-ordered-scans.md)
 
 ## 事务与并发
 
@@ -122,7 +123,7 @@ INSERT 中省略主键、`NULL`、裸 `DEFAULT` 或整数 `0` 都触发生成。
 
 `ErrSyntax/ErrConstraint/ErrTableNotFound/ErrTableExists/ErrIndexNotFound/ErrIndexExists/ErrColumnNotFound/ErrUnsupported/ErrStorageFormat/ErrTxAborted` 可用 `errors.Is` 判断。底层错误身份保留，例如 `sokv.ErrConflict` 和 `sokv.ErrCommitUnknown`。`ErrCommitUnknown` 表示持久化结果不确定，应重开恢复并核对结果。SQL 事务只管理数据库内的变化。
 
-语句的 context 超时会使所在事务失效；后续回滚需要完成底层撤销和持久化，取消不承诺立即完成所有清理。当前查询先把候选行、排序和结果收集到内存，再交给 `database/sql.Rows`。自动提交查询返回 Rows 前已经释放 KV 快照；显式事务的快照保留到事务结束。
+语句的 context 超时会使所在事务失效；后续回滚需要完成底层撤销和持久化，取消不承诺立即完成所有清理。单表有限结果查询可用有序分页或 Top-N 限制保留的候选行；最终结果仍先收集到内存，再交给 `database/sql.Rows`。无 LIMIT、JOIN、聚合等仍可能物化大量数据。自动提交查询返回 Rows 前已经释放 KV 快照；显式事务的快照保留到事务结束。
 
 ## 存储与边界
 

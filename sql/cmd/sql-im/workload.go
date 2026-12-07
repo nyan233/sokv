@@ -67,10 +67,10 @@ func (w *workload) plans(ctx context.Context) (map[string][2]string, error) {
 		name, query, want string
 		args              []any
 	}{
-		{"contacts", contactPageSQL, "index range", []any{1, 1, 51}},
+		{"contacts", contactPageSQL, "index ordered scan", []any{1, 1, 51}},
 		{"conversations", conversationSQL, "index range", []any{1}},
 		{"point", messagePointSQL, "primary lookup", []any{1}},
-		{"history", messagePageSQL, "index range", []any{1, 1, messageID(w.l, 1, 51)}},
+		{"history", messagePageSQL, "index reverse scan", []any{1, 1, messageID(w.l, 1, 51)}},
 	} {
 		var access string
 		var index sql.NullString

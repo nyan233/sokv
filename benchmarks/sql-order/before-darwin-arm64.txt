@@ -1,0 +1,42 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv/sql
+cpu: Apple M1 Pro
+BenchmarkSQLOrderedLimit/PrimaryDesc-10         	      20	  74152194 ns/op	22155881 B/op	  226557 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/PrimaryDesc-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2147343188
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1831084280
+BenchmarkSQLOrderedLimit/PrimaryDesc-10         	      20	  83898608 ns/op	22322086 B/op	  227430 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/PrimaryDesc-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-25626586
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1543701848
+BenchmarkSQLOrderedLimit/PrimaryDesc-10         	      20	  64947025 ns/op	22085239 B/op	  226252 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/PrimaryDesc-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1645226842
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-4291344348
+BenchmarkSQLOrderedLimit/TenantTimeDesc-10      	      20	 107177921 ns/op	14292576 B/op	   53374 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/TenantTimeDesc-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2274183737
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1142507644
+BenchmarkSQLOrderedLimit/TenantTimeDesc-10      	      20	  93129038 ns/op	14062634 B/op	   52667 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/TenantTimeDesc-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2625392103
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-532483474
+BenchmarkSQLOrderedLimit/TenantTimeDesc-10      	      20	 118041283 ns/op	14277875 B/op	   53374 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/TenantTimeDesc-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-4117333699
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-593735026
+BenchmarkSQLOrderedLimit/UnindexedTopN-10       	      20	  78075665 ns/op	22085170 B/op	  226252 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/UnindexedTopN-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-624479123
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-1061872853
+BenchmarkSQLOrderedLimit/UnindexedTopN-10       	      20	  76338329 ns/op	22134603 B/op	  226333 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/UnindexedTopN-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2407271078
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-3937457751
+BenchmarkSQLOrderedLimit/UnindexedTopN-10       	      20	  77193956 ns/op	22024028 B/op	  225961 allocs/op
+--- BENCH: BenchmarkSQLOrderedLimit/UnindexedTopN-10
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-2874638204
+    ordered_scan_benchmark_test.go:23: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-test-3742155674
+PASS
+ok  	github.com/nyan233/sokv/sql	32.421s
