@@ -223,6 +223,7 @@ type vm struct {
 	limit, offset         int64
 	affected, insertID    int64
 	result                *queryResult
+	scanComplete          bool // Single-table SELECT already filtered, ordered and sliced.
 }
 
 func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []driver.Value, wantRows bool) (result, *queryResult, error) {
@@ -249,16 +250,23 @@ func execute(ctx context.Context, tx *sokv.Transaction, p *program, args []drive
 		case opBind:
 			err = v.bind()
 		case opScan:
-			v.rows, err = v.accessPath().read(ctx, v.table, v.schema)
+			err = v.scan()
 		case opJoin:
 			v.rows, err = v.from.read(ctx, v.args)
 		case opSingleton:
 			v.rows = []storedRow{{}}
 		case opFilter:
-			err = v.filter()
+			if !v.scanComplete {
+				err = v.filter()
+			}
 		case opSort:
-			err = v.sort()
+			if !v.scanComplete {
+				err = v.sort()
+			}
 		case opSlice:
+			if v.scanComplete {
+				continue
+			}
 			start := min(v.offset, int64(len(v.rows)))
 			end := int64(len(v.rows))
 			if v.limit >= 0 {

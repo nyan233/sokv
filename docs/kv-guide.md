@@ -31,7 +31,7 @@ func main() {
 }
 ```
 
-`Get` 返回 `(value, found, error)`，`Delete` 返回删除前的值。`Scan(start, end)` 返回 `[start, end)` 的 Begin 快照加自身修改，`nil` 的 end 表示无上限。键按编码后的字节序排列，不支持自定义比较器。扫描目前会把结果收集到内存。
+`Get` 返回 `(value, found, error)`，`Delete` 返回删除前的值。`Scan(start, end)` 返回 `[start, end)` 的 Begin 快照加自身修改，`nil` 的 end 表示无上限。键按编码后的字节序排列，不支持自定义比较器。`Scan` 收集完整结果；`ScanPage` 和 `ScanPageReverse` 可以按批次正向或倒序读取，[用法和延续边界](buckets.md#分页扫描)。
 
 泛型入口 `NewBTreeDisk[K,V](config, keyCodec, valueCodec)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 在 `api.go` 中封装当前 B-link/MVCC 引擎，可参考[泛型示例](../example/quick_start.go)。`DB.Begin(ctx, readOnly)` 和泛型 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。`Uint64Codec` 的大端编码保持数值顺序；JSON 编码不保证任意类型的语义排序。
 

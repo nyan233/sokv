@@ -123,6 +123,8 @@ defer write.Close()
 
 主键等值查询直接查表 Bucket。二级索引支持最左等值前缀和下一列的范围查找，例如 `EXPLAIN SELECT id FROM users WHERE name = ?` 返回 `index range` 和 `users_name`。DML 在同一事务维护索引，建索引时回填现有行。复杂谓词和混合数值比较的回退条件见[查询计划](../docs/sql-design.md#查询计划)。
 
+单表 `ORDER BY id DESC LIMIT 50` 可沿主键倒序读取并提前停止。复合索引也能提供顺序，例如索引 `(conversation_id, sent_at)` 对应 `WHERE conversation_id=? ORDER BY sent_at DESC,id DESC LIMIT 50`；不匹配索引的小 LIMIT 排序使用 Top-N。[用法、EXPLAIN 和边界](../docs/sql-ordered-scans.md)
+
 例如，统计每个用户的订单数，保留没有订单的用户：
 
 ```sql
@@ -136,6 +138,8 @@ ORDER BY order_count DESC, u.id
 执行错误可能使整个显式事务回滚。当前版本可读取 SQL catalog v3/v4/v5 表定义；更早格式的迁移要求见[格式兼容性](../docs/sql-design.md#存储与边界)。[事务与错误处理](../docs/sql-design.md#事务与并发)
 
 ## Benchmark
+
+ORDER BY/LIMIT：同样 20,000 行、取 50 行，优化前后中位数：主键倒序 **74.152 ms → 39.833 μs**，复合索引倒序 **107.178 ms → 65.450 μs**；无索引 Top-N **77.194 ms → 63.700 ms**。M1 Pro / macOS，3 × 20 次；索引场景的收益包含减少工作集后的缓存命中改善。[完整条件与原始结果](../benchmarks/sql-order/README.md)
 
 IN 多点查找：10,000 行表查询 8 个主键，M1 Pro / macOS，3 次中位数，`IN` 为 **9.902 μs**，等价 OR 扫描为 **11.403 ms**。这是访问路径对照，不是整体数据库提速。[条件和原始结果](../benchmarks/sql-gorm/README.md)
 

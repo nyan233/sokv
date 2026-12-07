@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql/driver"
-	"fmt"
 	"slices"
 	"time"
 
@@ -473,23 +472,9 @@ func (p accessPath) read(ctx context.Context, table *sokv.Bucket, s *schema) ([]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if len(entry.Value) == 0 || len(entry.Value) > sokv.MaxKeySize {
-			return nil, fmt.Errorf("%w: malformed SQL index %q row reference", sokv.ErrCorrupt, index.name)
-		}
-		data, found, err := table.Get(entry.Value)
+		row, err := readIndexRow(table, s, index, entry)
 		if err != nil {
 			return nil, err
-		}
-		if !found {
-			return nil, fmt.Errorf("%w: SQL index %q points to a missing row", sokv.ErrCorrupt, index.name)
-		}
-		row, err := decodeStoredRow(s, entry.Value, data)
-		if err != nil {
-			return nil, err
-		}
-		key, _, err := index.key(row.key, row.values)
-		if err != nil || !bytes.Equal(key, entry.Key) {
-			return nil, fmt.Errorf("%w: SQL index %q key mismatch", sokv.ErrCorrupt, index.name)
 		}
 		rows = append(rows, row)
 	}
@@ -509,6 +494,10 @@ func (v *vm) explain() {
 		}
 	} else if v.table != nil {
 		path := v.accessPath()
+		plan := v.selectScanPlan()
+		if !v.p.grouped && len(path.paths) == 0 {
+			path = plan.path
+		}
 		switch {
 		case len(path.paths) > 0:
 			access, name = "primary multi lookup", "PRIMARY"
@@ -529,6 +518,27 @@ func (v *vm) explain() {
 			access, name = "primary range", "PRIMARY"
 		default:
 			access = "table scan"
+		}
+		if !v.p.grouped && len(path.paths) == 0 && !path.empty && path.lookup == nil {
+			if len(v.p.order) > 0 && plan.ordered {
+				access, name = "primary ordered scan", "PRIMARY"
+				if plan.reverse {
+					access = "primary reverse scan"
+				}
+				if path.index != nil {
+					access, name = "index ordered scan", path.index.name
+					if plan.reverse {
+						access = "index reverse scan"
+					}
+				}
+			}
+			if v.limit >= 0 {
+				if plan.ordered && plan.early {
+					access += " + limit"
+				} else if !plan.ordered {
+					access += " + top-n"
+				}
+			}
 		}
 	}
 	v.result.columns = []string{"access", "index"}

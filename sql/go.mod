@@ -5,7 +5,7 @@ go 1.23.0
 toolchain go1.24.6
 
 require (
-	github.com/nyan233/sokv v0.0.0-20261206104904-d6f2b71c21cd
+	github.com/nyan233/sokv v0.0.0-20261207110656-ee35efb8a399
 	github.com/pingcap/tidb/pkg/parser v0.0.0-20251126154744-e4e814fdc0af
 	golang.org/x/sys v0.35.0
 	gorm.io/gorm v1.31.2

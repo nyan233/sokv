@@ -159,8 +159,8 @@ func (w *workload) plans(ctx context.Context) (map[string][]string, error) {
 			args      []any
 		}{
 			{opPoint, q.point, "primary lookup", "PRIMARY", []any{1}},
-			{opSecondary, q.secondary, "index range", factIndex, []any{0, 1, rangeRows + 1}},
-			{opRange, q.primaryRange, "primary range", "PRIMARY", []any{1, rangeRows + 1}},
+			{opSecondary, q.secondary, "index ordered scan", factIndex, []any{0, 1, rangeRows + 1}},
+			{opRange, q.primaryRange, "primary ordered scan", "PRIMARY", []any{1, rangeRows + 1}},
 			{opGroup, q.group, "primary range", "PRIMARY", []any{1, rangeRows + 1}},
 		} {
 			access, index, err := explain(ctx, w.read, probe.query, probe.args...)

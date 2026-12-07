@@ -101,7 +101,7 @@ func TestWorkloadAllOperations(t *testing.T) {
 	defer func() { mustWorkload(t, work.close()) }()
 	plans, err := work.plans(ctx)
 	mustWorkload(t, err)
-	if plans["secondary"][0] != "index range" || plans["group"][0] != "primary range" || plans["join"][0] != "hash join" {
+	if plans["secondary"][0] != "index ordered scan" || plans["group"][0] != "primary range" || plans["join"][0] != "hash join" {
 		t.Fatalf("unexpected plans: %v", plans)
 	}
 	for _, request := range []Request{
