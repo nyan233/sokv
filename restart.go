@@ -58,7 +58,6 @@ func (db *DB) restartCheckpoint() (uint64, error) {
 	r := &restartState{Version: 1, DataBytes: size, BucketSweep: db.bucketSweep.Load()}
 	c := checkpoint{NextTx: db.nextTx, Clock: db.clock, NextPage: db.tree.next.Load(), Restart: r}
 	c.Transactions = maps.Clone(db.states)
-	c.FreePages = slices.Clone(db.tree.free)
 	r.Trees = slices.Sorted(maps.Keys(db.trees))
 	for i := range db.tree.versions {
 		r.VersionSpace[i] = maps.Clone(db.tree.versions[i].free)
@@ -75,12 +74,12 @@ func (db *DB) restartCheckpoint() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// A very large allocator/transaction table can exceed the bounded WAL record
-	// format. Keep the ordinary recovery path instead of failing a durable Close.
+	// Other restart metadata (transaction and packed-space tables) can still
+	// exceed the record limit. The freelist itself is written in bounded chunks.
 	if len(data) > maxLogBlockSize/2 {
 		return 0, nil
 	}
-	lsn, err := db.wal.add(logRecord{Kind: logCheckpoint, Data: data})
+	lsn, keep, err := db.appendCheckpoint(c)
 	if err != nil {
 		return 0, err
 	}
@@ -88,7 +87,7 @@ func (db *DB) restartCheckpoint() (uint64, error) {
 		return 0, err
 	}
 	db.restartPhase("checkpoint-synced")
-	return lsn, nil
+	return keep, nil
 }
 
 func (db *DB) restoreRestart() (bool, error) {
@@ -106,6 +105,10 @@ func (db *DB) restoreRestart() (bool, error) {
 	}
 	if c.Restart == nil {
 		return false, nil
+	}
+	c.FreePages, err = db.wal.checkpointFreePages(c, record.LSN)
+	if err != nil {
+		return false, err
 	}
 	if err := db.validateRestart(c); err != nil {
 		return false, err

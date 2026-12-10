@@ -451,36 +451,36 @@ func TestOptimisticCommitWaitCancellation(t *testing.T) {
 	must(t, db.Close())
 }
 
-func TestTypedOptimisticConflictDoesNotRetryCallback(t *testing.T) {
-	tree := NewBTreeDisk[uint64, string](testConfig(artifactDir(t)), Uint64Codec{}, JsonTypeCodec[string]{})
+func TestByteFacadeOptimisticConflictDoesNotRetryCallback(t *testing.T) {
+	tree := NewBTreeDisk(testConfig(artifactDir(t)))
 	must(t, tree.Init())
 	calls := 0
-	err := tree.BeginTx(func(tx *Tx[uint64, string]) error {
+	err := tree.BeginTx(func(tx *Tx) error {
 		calls++
-		if _, _, err := tx.GetForUpdate(1); err != nil {
+		if _, _, err := tx.GetForUpdate([]byte("one")); err != nil {
 			return err
 		}
-		if err := tree.BeginWriteTx(func(other *Tx[uint64, string]) error {
-			_, err := other.Put(1, "concurrent")
+		if err := tree.BeginWriteTx(func(other *Tx) error {
+			_, err := other.Put([]byte("one"), []byte("concurrent"))
 			return err
 		}); err != nil {
 			return err
 		}
-		_, err := tx.Put(2, "must not publish")
+		_, err := tx.Put([]byte("two"), []byte("must not publish"))
 		return err
 	}, &TxOption{IsWriteTx: true, Concurrency: Optimistic})
 	if !errors.Is(err, ErrConflict) || calls != 1 {
 		t.Fatalf("callback calls=%d error=%v", calls, err)
 	}
-	must(t, tree.BeginOnlyReadTx(func(tx *Tx[uint64, string]) error {
-		v, found, err := tx.Get(1)
+	must(t, tree.BeginOnlyReadTx(func(tx *Tx) error {
+		v, found, err := tx.Get([]byte("one"))
 		if err != nil {
 			return err
 		}
-		if !found || v != "concurrent" {
+		if !found || string(v) != "concurrent" {
 			return errors.New("winner missing")
 		}
-		_, found, err = tx.Get(2)
+		_, found, err = tx.Get([]byte("two"))
 		if found {
 			return errors.New("failed transaction published")
 		}

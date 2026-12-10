@@ -6,34 +6,29 @@ import (
 	"sync"
 )
 
-// BTreeDisk is the typed facade over the concurrent B-link/MVCC engine.
-// Keys are ordered by their encoded bytes; the codec must preserve the desired order.
-type BTreeDisk[K, V any] struct {
+// BTreeDisk provides callback transactions over the B-link/MVCC engine.
+// Keys and values are byte slices; keys are ordered lexicographically.
+type BTreeDisk struct {
 	mu       sync.Mutex
 	instance *Instance
 	config   Config
-	key      Codec[K]
-	value    Codec[V]
 	db       *DB
 }
 
-func NewBTreeDisk[K, V any](c Config, k Codec[K], v Codec[V]) *BTreeDisk[K, V] {
-	return NewBTreeDiskWithInstance(DefaultInstance(), c, k, v)
+func NewBTreeDisk(c Config) *BTreeDisk {
+	return NewBTreeDiskWithInstance(DefaultInstance(), c)
 }
 
 // NewBTreeDiskWithInstance uses the supplied instance's shared resources.
 // The caller retains ownership of the instance; closing the tree closes its file DB.
-func NewBTreeDiskWithInstance[K, V any](instance *Instance, c Config, k Codec[K], v Codec[V]) *BTreeDisk[K, V] {
-	return &BTreeDisk[K, V]{instance: instance, config: c, key: k, value: v}
+func NewBTreeDiskWithInstance(instance *Instance, c Config) *BTreeDisk {
+	return &BTreeDisk{instance: instance, config: c}
 }
-func (b *BTreeDisk[K, V]) Init() error {
+func (b *BTreeDisk) Init() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.db != nil {
 		return errors.New("already initialized")
-	}
-	if b.key == nil || b.value == nil {
-		return errors.New("nil codec")
 	}
 	db, e := b.instance.Open(b.config)
 	if e == nil {
@@ -41,7 +36,7 @@ func (b *BTreeDisk[K, V]) Init() error {
 	}
 	return e
 }
-func (b *BTreeDisk[K, V]) engine() (*DB, error) {
+func (b *BTreeDisk) engine() (*DB, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.db == nil {
@@ -49,7 +44,7 @@ func (b *BTreeDisk[K, V]) engine() (*DB, error) {
 	}
 	return b.db, nil
 }
-func (b *BTreeDisk[K, V]) Close() error {
+func (b *BTreeDisk) Close() error {
 	db, e := b.engine()
 	if e != nil {
 		return e
@@ -58,7 +53,7 @@ func (b *BTreeDisk[K, V]) Close() error {
 }
 
 // Vacuum reclaims version history, reusable pages, and the obsolete WAL prefix.
-func (b *BTreeDisk[K, V]) Vacuum() (VacuumStats, error) {
+func (b *BTreeDisk) Vacuum() (VacuumStats, error) {
 	db, err := b.engine()
 	if err != nil {
 		return VacuumStats{}, err
@@ -71,13 +66,11 @@ type TxOption struct {
 	Context     context.Context
 	Concurrency ConcurrencyMode
 }
-type Tx[K, V any] struct {
-	raw   *Transaction
-	key   Codec[K]
-	value Codec[V]
+type Tx struct {
+	raw *Transaction
 }
 
-func (b *BTreeDisk[K, V]) CreateTx(opt *TxOption) (*Tx[K, V], error) {
+func (b *BTreeDisk) CreateTx(opt *TxOption) (*Tx, error) {
 	if opt == nil {
 		opt = &TxOption{}
 	}
@@ -89,9 +82,9 @@ func (b *BTreeDisk[K, V]) CreateTx(opt *TxOption) (*Tx[K, V], error) {
 	if e != nil {
 		return nil, e
 	}
-	return &Tx[K, V]{tx, b.key, b.value}, nil
+	return &Tx{raw: tx}, nil
 }
-func (b *BTreeDisk[K, V]) BeginTx(fn func(*Tx[K, V]) error, opt *TxOption) (err error) {
+func (b *BTreeDisk) BeginTx(fn func(*Tx) error, opt *TxOption) (err error) {
 	tx, e := b.CreateTx(opt)
 	if e != nil {
 		return e
@@ -110,107 +103,58 @@ func (b *BTreeDisk[K, V]) BeginTx(fn func(*Tx[K, V]) error, opt *TxOption) (err 
 	}
 	return tx.Commit()
 }
-func (b *BTreeDisk[K, V]) BeginWriteTx(fn func(*Tx[K, V]) error) error {
+func (b *BTreeDisk) BeginWriteTx(fn func(*Tx) error) error {
 	return b.BeginTx(fn, &TxOption{IsWriteTx: true})
 }
-func (b *BTreeDisk[K, V]) BeginOnlyReadTx(fn func(*Tx[K, V]) error) error {
+func (b *BTreeDisk) BeginOnlyReadTx(fn func(*Tx) error) error {
 	return b.BeginTx(fn, &TxOption{})
 }
-func (tx *Tx[K, V]) Get(key K) (value V, found bool, err error) {
-	k, e := tx.key.Marshal(&key)
-	if e != nil {
-		return value, false, e
-	}
-	v, ok, e := tx.raw.Get(k)
-	if e != nil || !ok {
-		return value, ok, e
-	}
-	e = tx.value.Unmarshal(v, &value)
-	return value, true, e
+func (tx *Tx) Get(key []byte) ([]byte, bool, error) {
+	return tx.raw.Get(key)
 }
 
-// GetForUpdate protects this encoded key according to the transaction's mode.
-func (tx *Tx[K, V]) GetForUpdate(key K) (value V, found bool, err error) {
-	k, e := tx.key.Marshal(&key)
-	if e != nil {
-		return value, false, e
-	}
-	v, ok, e := tx.raw.GetForUpdate(k)
-	if e != nil || !ok {
-		return value, ok, e
-	}
-	e = tx.value.Unmarshal(v, &value)
-	return value, true, e
+// GetForUpdate protects this key according to the transaction's mode.
+func (tx *Tx) GetForUpdate(key []byte) ([]byte, bool, error) {
+	return tx.raw.GetForUpdate(key)
 }
-func (tx *Tx[K, V]) Put(key K, value V) (bool, error) {
-	k, e := tx.key.Marshal(&key)
-	if e != nil {
-		return false, e
-	}
-	v, e := tx.value.Marshal(&value)
-	if e != nil {
-		return false, e
-	}
-	return tx.raw.Put(k, v)
+func (tx *Tx) Put(key, value []byte) (bool, error) {
+	return tx.raw.Put(key, value)
 }
-func (tx *Tx[K, V]) Del(key K) (value V, found bool, err error) {
-	k, e := tx.key.Marshal(&key)
-	if e != nil {
-		return value, false, e
-	}
-	v, ok, e := tx.raw.Delete(k)
-	if e != nil || !ok {
-		return value, ok, e
-	}
-	e = tx.value.Unmarshal(v, &value)
-	return value, true, e
+func (tx *Tx) Del(key []byte) ([]byte, bool, error) {
+	return tx.raw.Delete(key)
 }
-func (tx *Tx[K, V]) Range(start K, fn func(K, V) bool) error {
-	k, e := tx.key.Marshal(&start)
-	if e != nil {
-		return e
-	}
-	rows, e := tx.raw.Scan(k, nil)
+func (tx *Tx) Range(start []byte, fn func([]byte, []byte) bool) error {
+	rows, e := tx.raw.Scan(start, nil)
 	if e != nil {
 		return e
 	}
 	for _, row := range rows {
-		var key K
-		var value V
-		if e = tx.key.Unmarshal(row.Key, &key); e != nil {
-			return e
-		}
-		if e = tx.value.Unmarshal(row.Value, &value); e != nil {
-			return e
-		}
-		if !fn(key, value) {
+		if !fn(row.Key, row.Value) {
 			break
 		}
 	}
 	return nil
 }
-func (tx *Tx[K, V]) MinKey() (key K, err error) {
+func (tx *Tx) MinKey() ([]byte, error) {
 	rows, e := tx.raw.Scan(nil, nil)
 	if e != nil {
-		return key, e
+		return nil, e
 	}
 	if len(rows) == 0 {
-		return key, ErrorKeyNotFound
+		return nil, ErrorKeyNotFound
 	}
-	err = tx.key.Unmarshal(rows[0].Key, &key)
-	return key, err
+	return rows[0].Key, nil
 }
-func (tx *Tx[K, V]) MaxKey() (key K, err error) {
+func (tx *Tx) MaxKey() ([]byte, error) {
 	rows, e := tx.raw.Scan(nil, nil)
 	if e != nil {
-		return key, e
+		return nil, e
 	}
 	if len(rows) == 0 {
-		return key, ErrorKeyNotFound
+		return nil, ErrorKeyNotFound
 	}
-	err = tx.key.Unmarshal(rows[len(rows)-1].Key, &key)
-	return key, err
+	return rows[len(rows)-1].Key, nil
 }
-func (tx *Tx[K, V]) Commit() error   { return tx.raw.Commit() }
-func (tx *Tx[K, V]) Rollback() error { return tx.raw.Rollback() }
-func (tx *Tx[K, V]) Close() error    { return tx.raw.Close() }
+func (tx *Tx) Commit() error   { return tx.raw.Commit() }
+func (tx *Tx) Rollback() error { return tx.raw.Rollback() }
+func (tx *Tx) Close() error    { return tx.raw.Close() }

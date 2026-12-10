@@ -1,0 +1,270 @@
+// readahead-bench retains all fixtures and compares scan-only prefetch windows.
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/binary"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/nyan233/sokv"
+	sokvsql "github.com/nyan233/sokv/sql"
+)
+
+type config struct {
+	Mode, Layer, Case, Dir                      string
+	Rows, Cache, Width, Workers, Queries, Limit int
+}
+
+type result struct {
+	Config                                                 config
+	Seconds, QueriesPerSecond, RowsPerSecond, P50MS, P99MS float64
+	Before, After                                          sokv.Stats
+	DataBytes                                              int64
+	AllocBytes                                             uint64
+	Go                                                     string
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func key(id int) []byte {
+	b := make([]byte, 32)
+	binary.BigEndian.PutUint64(b, uint64(id))
+	return b
+}
+
+func value(id int) []byte {
+	b := make([]byte, 128)
+	for i := range b {
+		b[i] = byte(i*37 + 19)
+	}
+	binary.BigEndian.PutUint64(b, uint64(id))
+	return b
+}
+
+func validate(id int, b []byte) {
+	if len(b) != 128 || binary.BigEndian.Uint64(b) != uint64(id) {
+		panic("incorrect value")
+	}
+}
+
+func main() {
+	c := config{}
+	flag.StringVar(&c.Mode, "mode", "run", "seed or run")
+	flag.StringVar(&c.Layer, "layer", "kv", "kv or sql")
+	flag.StringVar(&c.Case, "case", "scan", "scan, reverse, short, limit, point, hot")
+	flag.StringVar(&c.Dir, "dir", "", "retained database directory")
+	flag.IntVar(&c.Rows, "rows", 524288, "seed rows")
+	flag.IntVar(&c.Cache, "cache", 512, "buffer pages")
+	flag.IntVar(&c.Width, "width", 0, "scan read-ahead window")
+	flag.IntVar(&c.Workers, "workers", 1, "callers")
+	flag.IntVar(&c.Queries, "queries", 32, "total queries")
+	flag.IntVar(&c.Limit, "limit", 4096, "rows per range")
+	flag.Parse()
+	if c.Dir == "" || c.Rows < c.Limit+1 || c.Workers < 1 || c.Queries < 1 || c.Queries%c.Workers != 0 || c.Limit < 1 || c.Limit > 65536 || !slices.Contains([]string{"kv", "sql"}, c.Layer) || !slices.Contains([]string{"seed", "run"}, c.Mode) || !slices.Contains([]string{"scan", "reverse", "short", "limit", "point", "hot"}, c.Case) {
+		panic("invalid configuration")
+	}
+	if c.Mode == "seed" {
+		if _, err := os.Stat(filepath.Join(c.Dir, "bench.data")); !os.IsNotExist(err) {
+			panic("seed requires a fresh directory")
+		}
+	}
+	policy := sokv.BufferS3FIFO
+	if c.Layer == "sql" {
+		policy = sokv.BufferCLOCK
+	}
+	instance, err := sokv.NewInstance(sokv.InstanceConfig{BufferPoolPages: c.Cache, BufferPoolPolicy: policy, IOWorkers: 4, QueueDepth: 256})
+	must(err)
+	db, err := instance.Open(sokv.Config{RootDir: c.Dir, Name: "bench", ScanReadAhead: c.Width, FlushInterval: time.Hour, VacuumInterval: -1, MaxWALBytes: 1 << 60})
+	must(err)
+	var dbSQL *sql.DB
+	if c.Layer == "sql" {
+		dbSQL = sql.OpenDB(sokvsql.NewConnector(db))
+		dbSQL.SetMaxOpenConns(c.Workers)
+		dbSQL.SetMaxIdleConns(c.Workers)
+	}
+	if c.Mode == "seed" {
+		if dbSQL != nil {
+			_, err = dbSQL.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY, payload BLOB NOT NULL)")
+			must(err)
+		}
+		for first := 0; first < c.Rows; first += 1024 {
+			if dbSQL != nil {
+				tx, err := dbSQL.Begin()
+				must(err)
+				stmt, err := tx.Prepare("INSERT INTO t VALUES (?,?)")
+				must(err)
+				for id := first; id < min(first+1024, c.Rows); id++ {
+					_, err = stmt.Exec(id, value(id))
+					must(err)
+				}
+				must(stmt.Close())
+				must(tx.Commit())
+			} else {
+				tx, err := db.Begin(context.Background(), false)
+				must(err)
+				for id := first; id < min(first+1024, c.Rows); id++ {
+					_, err = tx.Put(key(id), value(id))
+					must(err)
+				}
+				must(tx.Commit())
+			}
+			if first%65536 == 0 {
+				fmt.Fprintf(os.Stderr, "seed %s %d/%d\n", c.Layer, first, c.Rows)
+			}
+		}
+		if dbSQL != nil {
+			must(dbSQL.Close())
+		}
+		must(db.Close())
+		must(instance.Close())
+		must(json.NewEncoder(os.Stdout).Encode(result{Config: c, Go: runtime.Version()}))
+		return
+	}
+	var stmt *sql.Stmt
+	if dbSQL != nil {
+		query := "SELECT id,payload FROM t WHERE id>=? AND id<? ORDER BY id ASC LIMIT ?"
+		if c.Case == "reverse" {
+			query = "SELECT id,payload FROM t WHERE id>=? AND id<? ORDER BY id DESC LIMIT ?"
+		}
+		if c.Case == "point" {
+			query = "SELECT id,payload FROM t WHERE id=?"
+		}
+		if c.Case == "limit" {
+			query = "SELECT id,payload FROM t WHERE id>=? ORDER BY id ASC LIMIT ?"
+		}
+		stmt, err = dbSQL.Prepare(query)
+		must(err)
+	}
+	read := func(serial int) {
+		start := (serial * 7919) % (c.Rows - c.Limit)
+		if c.Case == "hot" {
+			start = 0
+		}
+		if stmt != nil {
+			var rows *sql.Rows
+			var err error
+			if c.Case == "point" {
+				rows, err = stmt.Query(start)
+			} else if c.Case == "limit" {
+				rows, err = stmt.Query(start, c.Limit)
+			} else {
+				rows, err = stmt.Query(start, start+c.Limit, c.Limit)
+			}
+			must(err)
+			n := 0
+			for rows.Next() {
+				var id int
+				var data []byte
+				must(rows.Scan(&id, &data))
+				want := start + n
+				if c.Case == "reverse" {
+					want = start + c.Limit - 1 - n
+				}
+				if id != want {
+					panic("SQL ordering or range error")
+				}
+				validate(id, data)
+				n++
+			}
+			must(rows.Err())
+			must(rows.Close())
+			if n != c.Limit {
+				panic(fmt.Sprintf("SQL got %d rows, want %d", n, c.Limit))
+			}
+			return
+		}
+		tx, err := db.Begin(context.Background(), true)
+		must(err)
+		if c.Case == "point" {
+			data, found, err := tx.Get(key(start))
+			must(err)
+			if !found {
+				panic("missing key")
+			}
+			validate(start, data)
+		} else {
+			var rows []sokv.KeyValue
+			end := key(start + c.Limit)
+			if c.Case == "limit" {
+				end = nil
+			}
+			if c.Case == "reverse" {
+				rows, _, err = tx.ScanPageReverse(key(start), key(start+c.Limit), c.Limit)
+			} else {
+				rows, _, err = tx.ScanPage(key(start), end, c.Limit)
+			}
+			must(err)
+			if len(rows) != c.Limit {
+				panic("KV row count")
+			}
+			for n, row := range rows {
+				id := start + n
+				if c.Case == "reverse" {
+					id = start + c.Limit - 1 - n
+				}
+				if !bytes.Equal(row.Key, key(id)) {
+					panic("KV ordering or range error")
+				}
+				validate(id, row.Value)
+			}
+		}
+		must(tx.Close())
+	}
+	if c.Case == "hot" {
+		for range 3 {
+			read(0)
+		}
+	}
+	runtime.GC()
+	r := result{Config: c, Before: db.Stats(), Go: runtime.Version()}
+	var memBefore, memAfter runtime.MemStats
+	runtime.ReadMemStats(&memBefore)
+	samples := make([]float64, c.Queries)
+	var wg sync.WaitGroup
+	start := time.Now()
+	for w := range c.Workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := w; i < c.Queries; i += c.Workers {
+				t := time.Now()
+				read(i)
+				samples[i] = float64(time.Since(t)) / float64(time.Millisecond)
+			}
+		}()
+	}
+	wg.Wait()
+	r.Seconds = time.Since(start).Seconds()
+	r.QueriesPerSecond = float64(c.Queries) / r.Seconds
+	r.RowsPerSecond = r.QueriesPerSecond * float64(c.Limit)
+	slices.Sort(samples)
+	r.P50MS = samples[(len(samples)-1)/2]
+	r.P99MS = samples[(len(samples)-1)*99/100]
+	r.After = db.Stats()
+	runtime.ReadMemStats(&memAfter)
+	r.AllocBytes = memAfter.TotalAlloc - memBefore.TotalAlloc
+	if stmt != nil {
+		must(stmt.Close())
+		must(dbSQL.Close())
+	}
+	must(db.Close())
+	must(instance.Close())
+	info, err := os.Stat(filepath.Join(c.Dir, "bench.data"))
+	must(err)
+	r.DataBytes = info.Size()
+	must(json.NewEncoder(os.Stdout).Encode(r))
+}

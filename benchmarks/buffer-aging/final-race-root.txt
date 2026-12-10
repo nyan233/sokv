@@ -1,0 +1,4 @@
+ok  	github.com/nyan233/sokv	35.337s
+?   	github.com/nyan233/sokv/example	[no test files]
+?   	github.com/nyan233/sokv/example/kv	[no test files]
+ok  	github.com/nyan233/sokv/internal/directio	1.359s

@@ -43,7 +43,7 @@ func TestVacuumReusesPagesAndRecyclesWAL(t *testing.T) {
 		t.Fatalf("unexpected reclamation: %+v", v)
 	}
 	stats := db.Stats()
-	if stats.LogRecords != 1 || stats.FirstLSN <= before.LastLSN || stats.WALBytes >= before.WALBytes/10 {
+	if stats.LogRecords != checkpointRecordCount(db) || stats.FirstLSN <= before.LastLSN || stats.WALBytes >= before.WALBytes/10 {
 		t.Fatalf("WAL did not shrink: before=%+v after=%+v", before, stats)
 	}
 	assertInactiveEmpty(t, db)
@@ -76,7 +76,7 @@ func TestVacuumReusesPagesAndRecyclesWAL(t *testing.T) {
 		if db.tree.next.Load() != next {
 			t.Fatal("reusable pages were not allocated")
 		}
-		if db.Stats().LogRecords != 1 {
+		if db.Stats().LogRecords != checkpointRecordCount(db) {
 			t.Fatal("unnecessary WAL retained")
 		}
 		assertInactiveEmpty(t, db)
@@ -124,7 +124,7 @@ func TestVacuumRetainsActiveUndoAndCommittedPredecessor(t *testing.T) {
 	must(t, reader.Close())
 	v, e = db.Vacuum()
 	must(t, e)
-	if db.Stats().LogRecords != 1 || v.ReclaimedSlots < 7 {
+	if db.Stats().LogRecords != checkpointRecordCount(db) || v.ReclaimedSlots < 7 {
 		t.Fatalf("undo history not released: %+v", v)
 	}
 	reader = beginTest(t, db, true)

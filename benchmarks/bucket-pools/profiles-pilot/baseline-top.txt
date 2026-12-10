@@ -1,0 +1,32 @@
+File: sokv-bucket-baseline.test
+Type: delay
+Time: 2026-12-10 17:49:32 CST
+Showing nodes accounting for 5.13s, 100% of 5.13s total
+Dropped 249 nodes (cum <= 0.03s)
+Showing top 25 nodes out of 36
+      flat  flat%   sum%        cum   cum%
+     3.48s 67.80% 67.80%      3.48s 67.80%  sync.(*RWMutex).Unlock
+     1.43s 27.81% 95.61%      1.43s 27.95%  sync.(*Mutex).Unlock
+     0.20s  3.84% 99.45%      0.20s  3.84%  runtime.unlock (partial-inline)
+     0.03s  0.54%   100%      0.03s  0.54%  runtime._LostContendedRuntimeLock
+         0     0%   100%      1.40s 27.30%  github.com/nyan233/sokv.(*Bucket).Put (inline)
+         0     0%   100%      1.40s 27.22%  github.com/nyan233/sokv.(*Transaction).apply
+         0     0%   100%      1.40s 27.23%  github.com/nyan233/sokv.(*Transaction).writeEntry
+         0     0%   100%      1.40s 27.30%  github.com/nyan233/sokv.(*Transaction).writeValue
+         0     0%   100%      0.72s 14.04%  github.com/nyan233/sokv.(*blinkTree).change
+         0     0%   100%      0.04s  0.84%  github.com/nyan233/sokv.(*blinkTree).splitFor
+         0     0%   100%      0.04s  0.84%  github.com/nyan233/sokv.(*blinkTree).splitLocked
+         0     0%   100%      0.67s 13.00%  github.com/nyan233/sokv.(*blinkTree).writeSmallVersion
+         0     0%   100%      0.67s 13.00%  github.com/nyan233/sokv.(*blinkTree).writeVersion
+         0     0%   100%      3.48s 67.82%  github.com/nyan233/sokv.(*bufferPool).cleaner
+         0     0%   100%      3.48s 67.82%  github.com/nyan233/sokv.(*bufferPool).flush
+         0     0%   100%      1.37s 26.77%  github.com/nyan233/sokv.(*bufferPool).logPage
+         0     0%   100%      1.38s 26.93%  github.com/nyan233/sokv.(*wal).append
+         0     0%   100%      1.43s 27.82%  github.com/nyan233/sokv.BenchmarkBucketWrites.func1.1
+         0     0%   100%      3.48s 67.82%  github.com/nyan233/sokv.newBufferPool.gowrap1
+         0     0%   100%      3.48s 67.81%  github.com/nyan233/sokv/internal/directio.(*File).Sync
+         0     0%   100%      3.48s 67.80%  github.com/nyan233/sokv/internal/directio.(*File).Sync.deferwrap1
+         0     0%   100%      0.05s  0.89%  runtime.findRunnable
+         0     0%   100%      0.08s  1.46%  runtime.forEachP (inline)
+         0     0%   100%      0.08s  1.46%  runtime.forEachPInternal
+         0     0%   100%      0.08s  1.56%  runtime.gcBgMarkWorker

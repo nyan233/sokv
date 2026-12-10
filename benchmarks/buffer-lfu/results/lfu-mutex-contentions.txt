@@ -1,0 +1,21 @@
+File: lfu.test
+Type: contentions
+Time: 2026-12-10 16:11:13 CST
+Showing nodes accounting for 55, 100% of 55 total
+Showing top 15 nodes out of 30
+      flat  flat%   sum%        cum   cum%
+        45 81.82% 81.82%         45 81.82%  runtime.unlock (inline)
+         5  9.09% 90.91%          5  9.09%  runtime._LostContendedRuntimeLock
+         5  9.09%   100%          5  9.09%  sync.(*Mutex).Unlock (inline)
+         0     0%   100%         15 27.27%  github.com/nyan233/sokv.(*bufferPolicySamples).add
+         0     0%   100%         15 27.27%  github.com/nyan233/sokv.BenchmarkBufferPolicy.func1.1
+         0     0%   100%         10 18.18%  internal/sync.(*Mutex).Lock (inline)
+         0     0%   100%         10 18.18%  internal/sync.(*Mutex).lockSlow
+         0     0%   100%         10 18.18%  internal/sync.runtime_SemacquireMutex
+         0     0%   100%         10 18.18%  runtime.(*mcache).nextFree
+         0     0%   100%         10 18.18%  runtime.acquireSudog
+         0     0%   100%         10 18.18%  runtime.copystack
+         0     0%   100%         20 36.36%  runtime.findRunnable
+         0     0%   100%         20 36.36%  runtime.gopreempt_m
+         0     0%   100%         20 36.36%  runtime.goschedImpl
+         0     0%   100%         10 18.18%  runtime.mallocgc

@@ -1,5 +1,15 @@
 # Validation record
 
+## Byte-only KV API and withdrawn read-ahead — 2026-12-11
+
+Removed the public generic Codec interface and its byte, uint64 and JSON implementations. BTreeDisk and Tx now use byte slices without type parameters or constructor codec arguments. Callback commit/rollback and concurrency choices remain available; examples and migration guidance are in [the KV guide](kv-guide.md#字节-api-与调用方编码). Existing stored bytes retain their original encoding.
+
+The scan read-ahead experiment was withdrawn at the owner's request. Its four modified storage files match the pre-experiment freelist snapshot; experimental Go files were moved to archived text, outside the build. Paper notes, measurements and [withdrawal checksums](../benchmarks/read-ahead/withdrawal.json) remain available.
+
+Main and SQL/GORM modules passed full race tests and vet; the YCSB bindings passed their tests. Byte facade coverage includes binary keys/values, empty values, caller-buffer ownership, lexicographic ranges/extrema, callback error/panic rollback, optimistic conflict without callback retry, explicit Instance ownership and reopen. No active Go source references the removed generic codec or read-ahead APIs. Validation ran on codex/byte-kv-api before integration into main.
+
+Before integration, the CI-equivalent `CGO_ENABLED=0 go test -tags research -count=1 -timeout 5m ./...` also passed in both modules (engine 26.885 s, direct I/O 1.426 s, SQL 9.998 s, GORM 2.464 s). Rejected Bucket pool partitioning and scan read-ahead remain outside the build; their research notes, source archives and measurements are retained as historical evidence. Git attributes preserve these benchmark artifacts without line-ending conversion.
+
 ## Transactional Bucket trees and SQL indexes — v07 (2026-12-03)
 
 Buckets now have independent B-link root descriptors and nested typed MVCC directory entries. The default tree remains usable. Trees share a file's allocator, packed-version shards, WAL and transaction state, while point locks/private writes and logical Update/CLR undo include the tree identity. Shared lifetime leases permit concurrent Bucket writers; Drop conflicts with descendant writers. Old snapshots retain previous tree incarnations. Online version pruning continues during transactions; whole-tree reclamation waits for a quiescent Vacuum window or restart. SQL tables and secondary indexes use independent Buckets, with transactional backfill and index maintenance, primary/secondary equality/range access and EXPLAIN.
@@ -98,7 +108,7 @@ Tests for every root package, including research benchmarks, cross-compiled with
 
 ## Legacy implementation removal — 2026-12-01
 
-With the owner's explicit deletion instruction, removed all 24 files marked `//go:build ignore` (4,418 lines): the prototype B-tree/B+tree, mmap storage helpers, old cache/freelist/transaction/cursor code, encryption scaffolding and their obsolete tests/benchmarks. The current typed facade, codecs, B-link/MVCC/ARIES engine, native I/O, research benchmarks and YCSB bindings remain in use. Removed the old `MaxPageCacheSize` and unused `MaxFreeListPageCacheSize` configuration fields; callers now configure `BufferPoolPages` directly. No legacy build-ignore files or imports of `internal/sys` remain. `go mod tidy -diff` found no dependency changes.
+With the owner's explicit deletion instruction, removed all 24 files marked `//go:build ignore` (4,418 lines): the prototype B-tree/B+tree, mmap storage helpers, old cache/freelist/transaction/cursor code, encryption scaffolding and their obsolete tests/benchmarks. At that revision, the typed facade, codecs, B-link/MVCC/ARIES engine, native I/O, research benchmarks and YCSB bindings remained in use. The generic codec API was subsequently removed; see the byte API migration in the KV guide. Removed the old `MaxPageCacheSize` and unused `MaxFreeListPageCacheSize` configuration fields; callers now configure `BufferPoolPages` directly. No legacy build-ignore files or imports of `internal/sys` remain. `go mod tidy -diff` found no dependency changes.
 
 `go test -race -tags research -count=1 -timeout 5m ./...` passed (engine: 16.351 seconds; direct I/O: 1.476 seconds), as did `go vet -tags research ./...`. The YCSB module's complete race suite passed (bindings: 2.045 seconds). All root-package tests, including research benchmarks, cross-compiled for Linux amd64/arm64 and Windows amd64; native execution was Darwin only. Cross-build artifacts remain in `/private/tmp/sokv-cleanup-validation-q2r0c6_q`. Main and its pre-existing local changes are untouched; no database/test artifacts were deleted.
 

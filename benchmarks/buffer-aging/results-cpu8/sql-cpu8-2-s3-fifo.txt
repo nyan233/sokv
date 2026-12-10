@@ -1,0 +1,21 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv/sql
+cpu: Apple M1 Pro
+BenchmarkSQLBufferPolicy/Point-8         	    8192	     22581 ns/op	         0.8625 misses/op	     44284 ops/s	    454208 p99-ns	   13334 B/op	      71 allocs/op
+--- BENCH: BenchmarkSQLBufferPolicy/Point-8
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-1509912292
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-1332217196
+BenchmarkSQLBufferPolicy/Mixed-8         	    8192	     88448 ns/op	         0.8198 misses/op	     11306 ops/s	   6876541 p99-ns	   19675 B/op	      73 allocs/op
+--- BENCH: BenchmarkSQLBufferPolicy/Mixed-8
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-206678960
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-3733572040
+BenchmarkSQLBufferPolicy/HotScan-8       	    8192	     26267 ns/op	         0.8779 misses/op	     38070 ops/s	   1289792 p99-ns	   23700 B/op	     155 allocs/op
+--- BENCH: BenchmarkSQLBufferPolicy/HotScan-8
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-159740431
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-965773805
+BenchmarkSQLBufferPolicy/HotShift-8      	    8192	     25399 ns/op	         0.8390 misses/op	     39371 ops/s	   1127708 p99-ns	   23398 B/op	     155 allocs/op
+--- BENCH: BenchmarkSQLBufferPolicy/HotShift-8
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-1437992135
+    buffer_policy_benchmark_test.go:40: retained fixture: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-sql-buffer-964220055
+PASS

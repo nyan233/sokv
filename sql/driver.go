@@ -34,6 +34,7 @@ type Connector struct {
 
 // NewConnector creates a connector for database/sql.OpenDB. Close all SQL pools
 // before closing db. The namespace starting with \x00sokv.sql/v1/ is reserved.
+// It inherits the DB's instance policy; use NewInstance for the SQL CLOCK default.
 func NewConnector(db *sokv.DB) *Connector { return &Connector{db: db} }
 
 // OpenReadWritePools opens independent read-only and write pools borrowing db.

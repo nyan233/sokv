@@ -176,8 +176,8 @@ func TestInstanceCloseDrainsAllFilesAndRejectsAdmission(t *testing.T) {
 func TestInstanceCloseWaitsForOpeningDatabase(t *testing.T) {
 	i := testInstance(t, 32)
 	c := instanceConfig(t, "opening")
-	i.cache.mu.Lock() // pause Open when it attaches its buffer pool
-	unblock := sync.OnceFunc(i.cache.mu.Unlock)
+	i.bufferPoolManager.mu.Lock() // pause Open when it attaches its buffer pool
+	unblock := sync.OnceFunc(i.bufferPoolManager.mu.Unlock)
 	defer unblock()
 	opened, closed := make(chan error, 1), make(chan error, 1)
 	go func() { _, err := i.Open(c); opened <- err }()
@@ -385,17 +385,17 @@ func TestInstancePinnedBudgetDoesNotDeadlockAllocation(t *testing.T) {
 	}
 }
 
-func TestTypedFacadeUsesExplicitInstance(t *testing.T) {
+func TestByteFacadeUsesExplicitInstance(t *testing.T) {
 	i := testInstance(t, 32)
-	c := instanceConfig(t, "typed")
-	tree := NewBTreeDiskWithInstance(i, c, Uint64Codec{}, Uint64Codec{})
+	c := instanceConfig(t, "bytes")
+	tree := NewBTreeDiskWithInstance(i, c)
 	must(t, tree.Init())
 	if i.Stats().OpenDatabases != 1 {
-		t.Fatal("typed facade bypassed its instance")
+		t.Fatal("byte facade bypassed its instance")
 	}
 	must(t, tree.Close())
 	if i.Stats().OpenDatabases != 0 {
-		t.Fatal("typed facade retained its file")
+		t.Fatal("byte facade retained its file")
 	}
 	_ = instanceFile(t, i, c) // closing the facade did not close its instance
 }
@@ -412,7 +412,7 @@ func TestInstanceCleanerProgressWhilePeerFlushIsBlocked(t *testing.T) {
 	a.pool.flushMu.Lock()
 	unblock := sync.OnceFunc(a.pool.flushMu.Unlock)
 	defer unblock()
-	i.cache.requestClean()
+	i.bufferPoolManager.requestClean()
 	deadline := time.Now().Add(5 * time.Second)
 	for a.pool.demandFlushes.Load() == 0 || b.pool.dirtyCount.Load() != 0 {
 		if time.Now().After(deadline) {

@@ -387,9 +387,9 @@ func TestRecoverInterruptedBLinkSplit(t *testing.T) {
 	}
 }
 
-func TestTypedFacadePanicRollback(t *testing.T) {
+func TestByteFacadePanicRollback(t *testing.T) {
 	c := testConfig(artifactDir(t))
-	tree := NewBTreeDisk[uint64, string](c, Uint64Codec{}, JsonTypeCodec[string]{})
+	tree := NewBTreeDisk(c)
 	must(t, tree.Init())
 	func() {
 		defer func() {
@@ -397,16 +397,16 @@ func TestTypedFacadePanicRollback(t *testing.T) {
 				t.Error("panic was swallowed")
 			}
 		}()
-		_ = tree.BeginWriteTx(func(tx *Tx[uint64, string]) error { _, e := tx.Put(42, "bad"); must(t, e); panic("rollback") })
+		_ = tree.BeginWriteTx(func(tx *Tx) error { _, e := tx.Put([]byte("key"), []byte("bad")); must(t, e); panic("rollback") })
 	}()
-	must(t, tree.BeginWriteTx(func(tx *Tx[uint64, string]) error { _, e := tx.Put(42, "good"); return e }))
-	must(t, tree.BeginOnlyReadTx(func(tx *Tx[uint64, string]) error {
-		v, ok, e := tx.Get(42)
-		if e != nil || !ok || v != "good" {
-			t.Fatalf("typed read: %v %v %v", v, ok, e)
+	must(t, tree.BeginWriteTx(func(tx *Tx) error { _, e := tx.Put([]byte("key"), []byte("good")); return e }))
+	must(t, tree.BeginOnlyReadTx(func(tx *Tx) error {
+		v, ok, e := tx.Get([]byte("key"))
+		if e != nil || !ok || !bytes.Equal(v, []byte("good")) {
+			t.Fatalf("byte read: %v %v %v", v, ok, e)
 		}
 		k, e := tx.MinKey()
-		if e != nil || k != 42 {
+		if e != nil || !bytes.Equal(k, []byte("key")) {
 			t.Fatalf("min key: %v %v", k, e)
 		}
 		return nil

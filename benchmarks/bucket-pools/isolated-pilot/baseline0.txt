@@ -1,0 +1,29 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkBucketWrites/pages=128/buckets=1/batch=64-8         	    1024	   1516653 ns/op	         0.04425 misses/row	     42198 rows/s	 3485171 B/op	    2113 allocs/op
+--- BENCH: BenchmarkBucketWrites/pages=128/buckets=1/batch=64-8
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2140007762
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-790178790
+BenchmarkBucketWrites/pages=128/buckets=8/batch=64-8         	    1024	   1548899 ns/op	         0.04453 misses/row	     41320 rows/s	 3497285 B/op	    2119 allocs/op
+--- BENCH: BenchmarkBucketWrites/pages=128/buckets=8/batch=64-8
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2224892953
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-804914220
+BenchmarkBucketWrites/pages=128/buckets=32/batch=64-8        	    1024	   1852510 ns/op	         0.08354 misses/row	     34548 rows/s	 3965011 B/op	    2414 allocs/op
+--- BENCH: BenchmarkBucketWrites/pages=128/buckets=32/batch=64-8
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3667029858
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-701635528
+BenchmarkBucketWrites/pages=4096/buckets=1/batch=64-8        	    1024	   1193376 ns/op	         0.04350 misses/row	     53629 rows/s	 3334573 B/op	    2093 allocs/op
+--- BENCH: BenchmarkBucketWrites/pages=4096/buckets=1/batch=64-8
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2012611180
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1937569277
+BenchmarkBucketWrites/pages=4096/buckets=8/batch=64-8        	    1024	   1274289 ns/op	         0.04346 misses/row	     50224 rows/s	 3323696 B/op	    2096 allocs/op
+--- BENCH: BenchmarkBucketWrites/pages=4096/buckets=8/batch=64-8
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-4063265833
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1977940917
+BenchmarkBucketWrites/pages=4096/buckets=32/batch=64-8       	    1024	   1256845 ns/op	         0.04329 misses/row	     50921 rows/s	 3234504 B/op	    2092 allocs/op
+--- BENCH: BenchmarkBucketWrites/pages=4096/buckets=32/batch=64-8
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1851580798
+    buffer_bucket_benchmark_test.go:22: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-797503998
+PASS

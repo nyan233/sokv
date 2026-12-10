@@ -1,0 +1,112 @@
+package sokv
+
+import (
+	"errors"
+	"slices"
+	"sync"
+)
+
+// prefetchLeaves collects at most ScanReadAhead child IDs from a leaf parent.
+// They are hints only: callers still follow right links / seekBefore, including
+// leaves inserted by a concurrent split. The caller's transaction (or maintenance
+// barrier) protects these references from page reclamation until all loads end.
+func (t *blinkTree) prefetchLeaves(key, bound []byte, reverse bool) {
+	width := t.pool.scanReadAhead
+	if width == 0 {
+		return
+	}
+	id := t.root.Load()
+	for {
+		// Deriving optional hints must not cause its own demand miss or wait
+		// for dirty/pinned frames. Normal traversal already warms the parents.
+		value, cached := t.pool.resident.Load(id)
+		if !cached {
+			return
+		}
+		f := value.(*frame)
+		p := f.decoded.Load()
+		if p == nil || p.kind != pageBranch {
+			return
+		}
+		f.touch()
+		past := p.high != nil && t.compare(key, p.high) >= 0
+		if reverse {
+			past = p.high != nil && t.compare(key, p.high) > 0
+		}
+		if past {
+			if p.right == 0 {
+				return
+			}
+			id = p.right
+			continue
+		}
+		i, equal := t.search(p, key)
+		if equal && !reverse {
+			i++
+		}
+		if p.level != 1 {
+			id = p.refs[i]
+			continue
+		}
+		var ids [16]uint64
+		n := 0
+		for n < width && i >= 0 && i < len(p.refs) {
+			// A child's interval must intersect the requested scan range.
+			if !reverse && bound != nil && i > 0 && t.compare(p.keys[i-1], bound) >= 0 {
+				break
+			}
+			if reverse && i < len(p.keys) && t.compare(p.keys[i], bound) <= 0 {
+				break
+			}
+			ids[n] = p.refs[i]
+			n++
+			if reverse {
+				i--
+			} else {
+				i++
+			}
+		}
+		t.pool.prefetchPagesBatch(ids[:n])
+		return
+	}
+}
+
+// All goroutines finish before returning: no speculative read escapes the
+// transaction's epoch or races Close after its transaction has finished. Slots
+// cap per-file speculation, and each frame is unpinned independently, so even a
+// small shared pool need not hold the entire window at once. Queue capacity and
+// buffer memory remain governed by the existing shared managers.
+func (p *bufferPool) prefetchPagesBatch(ids []uint64) {
+	var wg sync.WaitGroup
+	started := false
+	for i, id := range ids {
+		if slices.Contains(ids[:i], id) {
+			continue
+		}
+		if _, cached := p.resident.Load(id); cached {
+			continue
+		}
+		select {
+		case p.readAheadSlots <- struct{}{}:
+		default:
+			continue
+		}
+		started = true
+		p.prefetchPages.Add(1)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-p.readAheadSlots }()
+			f, err := p.pinPage(id, false, true)
+			if err == nil {
+				p.unpin(f)
+			} else if !errors.Is(err, ErrBufferFull) {
+				p.prefetchErrors.Add(1)
+			}
+		}()
+	}
+	if started {
+		p.prefetchBatches.Add(1)
+	}
+	wg.Wait()
+}

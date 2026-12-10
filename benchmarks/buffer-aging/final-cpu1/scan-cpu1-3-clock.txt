@@ -1,0 +1,21 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkBufferFixed/HotScan         	  131072	     11680 ns/op	         0.1654 misses/op	     85618 ops/s	       208.0 p50-ns	    121458 p99-ns	    1493 B/op	       1 allocs/op
+--- BENCH: BenchmarkBufferFixed/HotScan
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3689790380
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3457594711
+BenchmarkBufferFixed/HotShift        	  131072	     12323 ns/op	         0.1714 misses/op	     81151 ops/s	       167.0 p50-ns	    124042 p99-ns	    1549 B/op	       1 allocs/op
+--- BENCH: BenchmarkBufferFixed/HotShift
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-911474892
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3367237303
+BenchmarkBufferFixed/IndependentScan 	  131072	     11412 ns/op	         0.1654 misses/op	     87630 ops/s	       208.0 p50-ns	    131958 p99-ns	    1494 B/op	       1 allocs/op
+--- BENCH: BenchmarkBufferFixed/IndependentScan
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2408074302
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1323219294
+BenchmarkBufferFixed/StaggeredShift  	  131072	     11937 ns/op	         0.1714 misses/op	     83775 ops/s	       125.0 p50-ns	    118083 p99-ns	    1548 B/op	       1 allocs/op
+--- BENCH: BenchmarkBufferFixed/StaggeredShift
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3458197236
+    buffer_policy_fixed_benchmark_test.go:58: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3224730183
+PASS

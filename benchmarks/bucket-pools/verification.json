@@ -1,0 +1,15 @@
+{
+  "large_processes": 26,
+  "successful_processes": 26,
+  "all_page_caps_respected": true,
+  "writes_per_process": 524288,
+  "seed_unchanged_after_all_clones": true,
+  "identical_before_after_large_fixture": true,
+  "gc_environment": {
+    "GOGC": null,
+    "GOMEMLIMIT": null,
+    "GOEXPERIMENT": null
+  },
+  "measurement_go_sources_matched_large_final_manifest": true,
+  "status": "Historical measurement verification; per-bucket implementation withdrawn. See rejected-source.tar.gz and rollback-verification.json."
+}

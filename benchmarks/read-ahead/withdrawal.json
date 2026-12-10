@@ -1,0 +1,16 @@
+{
+  "status": "withdrawn",
+  "branch": "codex/byte-kv-api",
+  "restored_to_freelist_snapshot": {
+    "blink.go": "fe82d6786f4500c53a33e929e8abe877691a85e39fb3edbf728828968b3446c3",
+    "buffer.go": "ce0e40dd7ee2a61d806f7b379e2e39bc6f0e6272f206f7c6dfa74d2a89707027",
+    "engine.go": "f0ef63ce88d047a9dc46ba5f5b6d9d522bcd20a78abfcf982c857bcb9c402310",
+    "scan_reverse.go": "161879d12f23cde1ae88200a7d4c3772b4710d30c36b72f086a55adfb61e92f3"
+  },
+  "archived_source_sha256": {
+    "scan_readahead_test.go.txt": "ca82b5e30864fca8ca1e0a706e950b7f0735b51807f908b3a98bdec8f595b3fe",
+    "scan_readahead_research_test.go.txt": "20521b3788165c8f6c613bf2e542895b005b991ca222aea6c5158e629c81e285",
+    "readahead-bench-main.go.txt": "4005fa65c80a0d7af4a9935335d9aebb639cd90fecbb0d3cdd085953b267c54d",
+    "scan_readahead.go.txt": "7639c1001408554bc6190c05de330c1d7bff1f823e9f48ea1c2f791eda4bb405"
+  }
+}

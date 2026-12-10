@@ -1,0 +1,34 @@
+{
+  "kv-data": {
+    "bytes": 132431872,
+    "sha256": "f95aaf797abebb0c56de22113b676c12fa13a2777e44aa93c61f2141064831f7"
+  },
+  "kv-wal": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "kv-wal.alt": {
+    "bytes": 40960,
+    "sha256": "9427a7f4dfbe9b5d3b110bf5676a4bcd75d89cb00cc4678b56c77d713ce8b1ea"
+  },
+  "kv-control": {
+    "bytes": 8192,
+    "sha256": "43df9f1585a5817b2e5895bfe8d5da567eacc3b350db476497e7bad5cca947e2"
+  },
+  "sql-data": {
+    "bytes": 117833728,
+    "sha256": "b560041bdd4b6a8898507869786f8e2c72d33dd41743c4d36ea1dc5b1e177641"
+  },
+  "sql-wal": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "sql-wal.alt": {
+    "bytes": 45056,
+    "sha256": "6103f8af237f09ebbc3b92aa9cc608ea20d37fdbbeb1259606b82834ce3b83a8"
+  },
+  "sql-control": {
+    "bytes": 8192,
+    "sha256": "b91194c481715fa4b373a388ea30efd00320968e5d36db6505d44d76912b172e"
+  }
+}

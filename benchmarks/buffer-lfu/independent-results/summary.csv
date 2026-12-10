@@ -1,0 +1,3 @@
+cpu,workload,clock_ops/s,clock_ns/op,clock_p99-ns,clock_misses/op,clock_B/op,clock_ops_min,clock_ops_max,lfu_ops/s,lfu_ns/op,lfu_p99-ns,lfu_misses/op,lfu_B/op,lfu_ops_min,lfu_ops_max,throughput_change_percent
+1,BenchmarkBufferIndependentScan,102000.0,9804.0,109583.0,0.1654,1478.0,99483.0,107606.0,189318.0,5282.0,68166.0,0.1,900.0,170731.0,192849.0,85.60588235294118
+8,BenchmarkBufferIndependentScan,311217.0,3213.0,280417.0,0.1657,1481.0,283039.0,333132.0,411164.0,2432.0,303041.0,0.09912,892.0,380019.0,555931.0,32.114890896062875

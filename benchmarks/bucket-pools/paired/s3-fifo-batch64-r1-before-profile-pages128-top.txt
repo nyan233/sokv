@@ -1,0 +1,106 @@
+File: sokv-bucket-baseline.test
+Type: delay
+Time: 2026-12-10 18:04:36 CST
+Showing nodes accounting for 5309597.11us, 100% of 5309597.11us total
+Showing top 100 nodes out of 277
+      flat  flat%   sum%        cum   cum%
+4129786.57us 77.78% 77.78% 4129786.57us 77.78%  sync.(*RWMutex).Unlock
+991616.35us 18.68% 96.46% 997844.02us 18.79%  sync.(*Mutex).Unlock (inline)
+155713.16us  2.93% 99.39% 155713.16us  2.93%  runtime.unlock (inline)
+32258.90us  0.61%   100% 32258.90us  0.61%  runtime._LostContendedRuntimeLock
+  151.96us 0.0029%   100%   151.96us 0.0029%  sync.(*RWMutex).RUnlock
+   70.17us 0.0013%   100%   121.54us 0.0023%  internal/sync.(*HashTrieMap[go.shape.interface {},go.shape.interface {}]).Swap
+         0     0%   100%   209.92us 0.004%  bytes.(*Buffer).Write
+         0     0%   100%   209.92us 0.004%  bytes.(*Buffer).grow
+         0     0%   100%     1.25us 2.4e-05%  bytes.Clone
+         0     0%   100%   209.92us 0.004%  bytes.growSlice
+         0     0%   100%   282.64us 0.0053%  compress/flate.(*Writer).Close
+         0     0%   100%   282.64us 0.0053%  compress/flate.(*compressor).close
+         0     0%   100%   278.01us 0.0052%  compress/flate.(*compressor).encSpeed
+         0     0%   100%   967.62us 0.018%  compress/flate.(*compressor).init
+         0     0%   100%     4.62us 8.7e-05%  compress/flate.(*huffmanBitWriter).flush
+         0     0%   100%    72.72us 0.0014%  compress/flate.(*huffmanBitWriter).indexTokens
+         0     0%   100%   209.92us 0.004%  compress/flate.(*huffmanBitWriter).write
+         0     0%   100%    66.50us 0.0013%  compress/flate.(*huffmanBitWriter).writeBits
+         0     0%   100%   278.01us 0.0052%  compress/flate.(*huffmanBitWriter).writeBlockDynamic
+         0     0%   100%   138.79us 0.0026%  compress/flate.(*huffmanBitWriter).writeCode
+         0     0%   100%     4.62us 8.7e-05%  compress/flate.(*huffmanBitWriter).writeStoredHeader
+         0     0%   100%   205.29us 0.0039%  compress/flate.(*huffmanBitWriter).writeTokens
+         0     0%   100%    72.72us 0.0014%  compress/flate.(*huffmanEncoder).generate
+         0     0%   100%  2116.33us  0.04%  compress/flate.NewWriter
+         0     0%   100%   472.96us 0.0089%  compress/flate.newDeflateFast
+         0     0%   100%    36.33us 0.00068%  compress/flate.newHuffmanBitWriter
+         0     0%   100% 988791.10us 18.62%  github.com/nyan233/sokv.(*Bucket).Put (inline)
+         0     0%   100%  2011.95us 0.038%  github.com/nyan233/sokv.(*DB).Begin
+         0     0%   100%  2011.95us 0.038%  github.com/nyan233/sokv.(*DB).BeginWithOptions
+         0     0%   100%  2129.37us  0.04%  github.com/nyan233/sokv.(*DB).setLast
+         0     0%   100%    37.23us 0.0007%  github.com/nyan233/sokv.(*DB).status
+         0     0%   100%     0.67us 1.3e-05%  github.com/nyan233/sokv.(*DB).treeFor
+         0     0%   100%  3107.95us 0.059%  github.com/nyan233/sokv.(*Transaction).Bucket
+         0     0%   100% 14047.87us  0.26%  github.com/nyan233/sokv.(*Transaction).Commit
+         0     0%   100%   916.26us 0.017%  github.com/nyan233/sokv.(*Transaction).acquireBucket
+         0     0%   100% 986716.08us 18.58%  github.com/nyan233/sokv.(*Transaction).apply
+         0     0%   100%  1422.18us 0.027%  github.com/nyan233/sokv.(*Transaction).check
+         0     0%   100%     0.67us 1.3e-05%  github.com/nyan233/sokv.(*Transaction).childBucket
+         0     0%   100%  3107.95us 0.059%  github.com/nyan233/sokv.(*Transaction).findBucket
+         0     0%   100%  8150.82us  0.15%  github.com/nyan233/sokv.(*Transaction).finish
+         0     0%   100%  1129.30us 0.021%  github.com/nyan233/sokv.(*Transaction).guardBucket
+         0     0%   100%  1129.30us 0.021%  github.com/nyan233/sokv.(*Transaction).guardBucket-range1
+         0     0%   100%   261.48us 0.0049%  github.com/nyan233/sokv.(*Transaction).lock
+         0     0%   100%  3298.28us 0.062%  github.com/nyan233/sokv.(*Transaction).readEntry
+         0     0%   100%   726.50us 0.014%  github.com/nyan233/sokv.(*Transaction).releaseBucketLocks
+         0     0%   100%  2645.39us  0.05%  github.com/nyan233/sokv.(*Transaction).validatedHead
+         0     0%   100%   557.26us  0.01%  github.com/nyan233/sokv.(*Transaction).visible
+         0     0%   100%  1813.54us 0.034%  github.com/nyan233/sokv.(*Transaction).writableTree
+         0     0%   100% 986977.56us 18.59%  github.com/nyan233/sokv.(*Transaction).writeEntry
+         0     0%   100% 988791.10us 18.62%  github.com/nyan233/sokv.(*Transaction).writeValue
+         0     0%   100%  5367.05us   0.1%  github.com/nyan233/sokv.(*blinkTree).atLevel
+         0     0%   100% 493655.60us  9.30%  github.com/nyan233/sokv.(*blinkTree).change
+         0     0%   100%  5386.41us   0.1%  github.com/nyan233/sokv.(*blinkTree).head
+         0     0%   100% 18411.75us  0.35%  github.com/nyan233/sokv.(*blinkTree).installParent
+         0     0%   100%  5906.44us  0.11%  github.com/nyan233/sokv.(*blinkTree).loadPage (inline)
+         0     0%   100%   520.03us 0.0098%  github.com/nyan233/sokv.(*blinkTree).loadVersion
+         0     0%   100% 10322.53us  0.19%  github.com/nyan233/sokv.(*blinkTree).newPage
+         0     0%   100%    94.04us 0.0018%  github.com/nyan233/sokv.(*blinkTree).release
+         0     0%   100%  5386.41us   0.1%  github.com/nyan233/sokv.(*blinkTree).seek
+         0     0%   100%    56.52us 0.0011%  github.com/nyan233/sokv.(*blinkTree).setRoot
+         0     0%   100% 36872.57us  0.69%  github.com/nyan233/sokv.(*blinkTree).splitFor
+         0     0%   100% 36869.15us  0.69%  github.com/nyan233/sokv.(*blinkTree).splitLocked
+         0     0%   100% 487565.08us  9.18%  github.com/nyan233/sokv.(*blinkTree).writeSmallVersion
+         0     0%   100%    83.11us 0.0016%  github.com/nyan233/sokv.(*blinkTree).writeSmallVersion.deferwrap2
+         0     0%   100% 487595.49us  9.18%  github.com/nyan233/sokv.(*blinkTree).writeVersion
+         0     0%   100% 4130626.49us 77.80%  github.com/nyan233/sokv.(*bufferPool).cleaner
+         0     0%   100% 4130626.49us 77.80%  github.com/nyan233/sokv.(*bufferPool).flush
+         0     0%   100% 972194.30us 18.31%  github.com/nyan233/sokv.(*bufferPool).logPage
+         0     0%   100%  1853.80us 0.035%  github.com/nyan233/sokv.(*bufferPool).logPage.func1
+         0     0%   100% 10195.16us  0.19%  github.com/nyan233/sokv.(*bufferPool).pin
+         0     0%   100%   366.62us 0.0069%  github.com/nyan233/sokv.(*bufferPool).unpin
+         0     0%   100%  5906.44us  0.11%  github.com/nyan233/sokv.(*bufferPool).view
+         0     0%   100%   287.15us 0.0054%  github.com/nyan233/sokv.(*bufferPoolManager).requestClean
+         0     0%   100%   599.85us 0.011%  github.com/nyan233/sokv.(*bufferPoolManager).scheduleCleaning
+         0     0%   100%   261.48us 0.0049%  github.com/nyan233/sokv.(*lockManager).acquire
+         0     0%   100%     5433us   0.1%  github.com/nyan233/sokv.(*lockManager).release
+         0     0%   100%  4724.31us 0.089%  github.com/nyan233/sokv.(*wal).add
+         0     0%   100% 975105.28us 18.36%  github.com/nyan233/sokv.(*wal).append
+         0     0%   100%  2698.50us 0.051%  github.com/nyan233/sokv.(*wal).flush
+         0     0%   100%   351.66us 0.0066%  github.com/nyan233/sokv.(*wal).publishLocked
+         0     0%   100%  4110.05us 0.077%  github.com/nyan233/sokv.(*wal).run
+         0     0%   100%  1129.30us 0.021%  github.com/nyan233/sokv..guardBucket.Backward[go.shape.[]*github.com/nyan233/sokv.Bucket,go.shape.*uint8].func1
+         0     0%   100% 1007958.87us 18.98%  github.com/nyan233/sokv.BenchmarkBucketWrites.func1.1
+         0     0%   100%  3187.95us  0.06%  github.com/nyan233/sokv.clonePage
+         0     0%   100%   276.51us 0.0052%  github.com/nyan233/sokv.decodePage
+         0     0%   100%  1695.28us 0.032%  github.com/nyan233/sokv.encodePage
+         0     0%   100%   158.52us 0.003%  github.com/nyan233/sokv.encodePageDelta
+         0     0%   100%    16.50us 0.00031%  github.com/nyan233/sokv.encodePageRuns
+         0     0%   100%  2594.35us 0.049%  github.com/nyan233/sokv.encodeRecord
+         0     0%   100%  2116.33us  0.04%  github.com/nyan233/sokv.init.func2
+         0     0%   100% 4130504.05us 77.79%  github.com/nyan233/sokv.newBufferPool.gowrap1
+         0     0%   100%   526.86us 0.0099%  github.com/nyan233/sokv.newBufferPoolManager.gowrap1
+         0     0%   100%     3994us 0.075%  github.com/nyan233/sokv.openWAL.gowrap1
+         0     0%   100%  1144.97us 0.022%  github.com/nyan233/sokv.packVersions
+         0     0%   100%   451.03us 0.0085%  github.com/nyan233/sokv.versionSlots
+         0     0%   100%   219.44us 0.0041%  github.com/nyan233/sokv/internal/directio.(*File).BulkWriteAt
+         0     0%   100%   745.82us 0.014%  github.com/nyan233/sokv/internal/directio.(*File).ReadAt
+         0     0%   100% 4129850.32us 77.78%  github.com/nyan233/sokv/internal/directio.(*File).Sync
+         0     0%   100% 4129786.57us 77.78%  github.com/nyan233/sokv/internal/directio.(*File).Sync.deferwrap1
+         0     0%   100%   163.62us 0.0031%  github.com/nyan233/sokv/internal/directio.(*File).WriteAt

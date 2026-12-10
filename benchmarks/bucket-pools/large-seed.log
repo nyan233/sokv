@@ -1,0 +1,32 @@
+=== RUN   TestPrepareLargeBucketSeed
+    buffer_bucket_large_benchmark_test.go:92: seed tables=100/1000 elapsed=1.914724125s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=200/1000 elapsed=3.494763334s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=300/1000 elapsed=5.249786209s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=400/1000 elapsed=6.925910167s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=500/1000 elapsed=9.755691625s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=600/1000 elapsed=12.703823125s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=700/1000 elapsed=15.127359334s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=800/1000 elapsed=17.358040334s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=900/1000 elapsed=19.415831s
+    buffer_bucket_large_benchmark_test.go:92: seed tables=1000/1000 elapsed=21.331878834s
+    buffer_bucket_large_benchmark_test.go:105: seed rows=1536000 data_bytes=1863278592 cached_pages=131072 elapsed=23.845840167s
+--- PASS: TestPrepareLargeBucketSeed (24.06s)
+PASS
+       24.69 real        50.60 user        39.19 sys
+          6157680640  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1940069  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                5954  signals received
+              412730  voluntary context switches
+             2300319  involuntary context switches
+        296340703702  instructions retired
+        267282918013  cycles elapsed
+          8673106496  peak memory footprint

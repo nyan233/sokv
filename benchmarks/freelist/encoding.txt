@@ -1,0 +1,18 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkFreelistEncoding/1024/json-10    	   64650	     18435 ns/op	    9505 B/op	       2 allocs/op
+BenchmarkFreelistEncoding/1024/json-10    	   65280	     18433 ns/op	    9506 B/op	       2 allocs/op
+BenchmarkFreelistEncoding/1024/json-10    	   64629	     18454 ns/op	    9509 B/op	       2 allocs/op
+BenchmarkFreelistEncoding/1024/binary-10  	  661869	      1931 ns/op	    8192 B/op	       1 allocs/op
+BenchmarkFreelistEncoding/1024/binary-10  	  653632	      1933 ns/op	    8192 B/op	       1 allocs/op
+BenchmarkFreelistEncoding/1024/binary-10  	  632700	      1921 ns/op	    8192 B/op	       1 allocs/op
+BenchmarkFreelistEncoding/1000000/json-10 	      70	  16631453 ns/op	 9482708 B/op	       3 allocs/op
+BenchmarkFreelistEncoding/1000000/json-10 	      64	  16665469 ns/op	 9003341 B/op	       2 allocs/op
+BenchmarkFreelistEncoding/1000000/json-10 	      70	  16616858 ns/op	 9003336 B/op	       2 allocs/op
+BenchmarkFreelistEncoding/1000000/binary-10         	    1009	   1167946 ns/op	 8003586 B/op	       1 allocs/op
+BenchmarkFreelistEncoding/1000000/binary-10         	    1026	   1165063 ns/op	 8003587 B/op	       1 allocs/op
+BenchmarkFreelistEncoding/1000000/binary-10         	    1024	   1166215 ns/op	 8003586 B/op	       1 allocs/op
+PASS
+ok  	github.com/nyan233/sokv	16.547s

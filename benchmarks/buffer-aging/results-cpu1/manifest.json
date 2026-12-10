@@ -1,0 +1,973 @@
+{
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "cpu": 1,
+  "rounds": 3,
+  "policies": [
+    "original",
+    "clock",
+    "s3-fifo"
+  ],
+  "artifacts": "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_",
+  "sources": {
+    "original": {
+      "epochs.go": "050d41f634052dae6e9668b718c7d55da83aa3990310b14cdb147d3b01691405",
+      "buffer_pool_manager.go": "3461d7b4c039807948b213a448a912f1bde74b1b8f22100446f404fde10f9aa3",
+      "wal_files.go": "826889db4d4f724ff25f8acbbae5b1d3046fbad2dab47267fb9fb00a96b57110",
+      "engine_benchmark_test.go": "d464869c176ee3aec769f047fe8d107a66581cd342d0d62f8aa9700649a61281",
+      "wal_delta_test.go": "c331daffee75793e42e51ce6f40e6e85ed68bbe8777246931f02856f0a346038",
+      "concurrency_test.go": "78d0fd3aca0b03227cdce3cbb302d84cba8e74fe2659a699037f5c193e06e121",
+      "versions_test.go": "3ff72992729a70edecba77fcfe3f0a5b5d6c8b795f8eea862e52bf68cc75c7ae",
+      "buffer_policy_benchmark_test.go": "00d2d1fa585cd32c462120abcfa7ce63980f492721d2e5564abd646c68d0c332",
+      "bucket_trees.go": "a8d573b593306f9559679ea63458c505dd4acbd8aad80d2960d8f0810dbcedb6",
+      "instance.go": "025166e82f990bbf5a32c305189972f2c979f0e055a6b009f8aec7b0fe1805c4",
+      "scan_reverse.go": "161879d12f23cde1ae88200a7d4c3772b4710d30c36b72f086a55adfb61e92f3",
+      "buckets_test.go": "37715b2632fa193451215c5644efce36f0f54b18444c5501b7bc0fbf4f48198e",
+      "vacuum.go": "5e26561e0f827e32118322e15bb4d6a1afa61226d30c808183d013e4c9ebe41a",
+      "wal.go": "5bfb1c7aa565b51d942a4aa7e97d4d81d379a2cc680e7ad37f5fa0ef5a1a9dca",
+      "engine_test.go": "117c50e738fcb1f966e37bf9ad0fe28f86ae0885c91c676cf15796a431ebdf05",
+      "blink.go": "1e229498cd5cf1b8f83f84d7d173d444fa365363569773cb9b6667e69a83313a",
+      "wal_recovery_benchmark_test.go": "352f087f6365e2697bcd7640c2151ed4e17763230acbbc9e29e5a4eb6a5df491",
+      "wal_blocks_test.go": "d935a9d9d01cca63ef44171b159c06b3c7ccd89ba4fe12cad3da11b3b2e8d656",
+      "buffer_policy_scan_benchmark_test.go": "ba29ba15da33e339a4541f0d81aa1f6c885a13a938074a746091aa06a5874e2f",
+      "io_scaling_test.go": "d6603b6c67e4deae6f21bc05a79e1aa92ecaf969ef892365a2ec40cf2accd67f",
+      "transactions.go": "aa08234e69afeca59373a39389778240cdcc3df87dbf224f87953176bae89043",
+      "instance_benchmark_test.go": "10aa07bcabf0d5b571539cb802329b7010411bdde264ef1655af62a2f4e4671e",
+      "wal_parallel_test.go": "a6bbea0b93961e1e59ad470506e37ded537940109252579d80828d65f2f48842",
+      "snapshot_test.go": "181120555125ffffe755b1eece0f0df8b1027a15c692b13139522538fc37c02f",
+      "buffer_optimization_test.go": "676daf399ecc88172edf8c9bd3ee185b901a3d12d0732d34ad29a4bc35f00852",
+      "buffer_benchmark_test.go": "7ee6e184c4e453e9a3d7436a8e6b8ff094fbfbe543545a759897c28e4ff14f8d",
+      "instance_test.go": "6ed2a78cdc680c03128ac28123250a3d88f302bdd8d37b7f8d9bfa64f086d751",
+      "buffer.go": "802bb971e72610be834f40ea73d2425848a77fc4965b3d342bcd088e4900c77a",
+      "vacuum_test.go": "eac33f51c760d2d3ca0f46072231a0c239a8e4e5b0da00a6567511f3a44e724f",
+      "io_config_test.go": "4cf02c03d39187c193659a1b49352c8c11c4c27a7593c8a3e866c5f1b50772d2",
+      "locking.go": "d5ff27bfbef6af4e776ddebe392d0133d0c5a46a5a1f82a4e0d4e5d3c5e38825",
+      "wal_delta.go": "032d2f31095109eb103a10f722131efe66ca2a74e72ed0322aa1da070e91b0a0",
+      "wal_parallel_benchmark_test.go": "e51deed46f52fa80bcced61f948171543e9fb2876b3b3c2c25dbd3a34d652ca0",
+      "restart.go": "5636d9e2e934dddde1ac2a9de6548082c926c20342b78dc491a62d7c50bf2941",
+      "engine.go": "097999f50d8d814bc5a9111acbef6f2cd61719b8454597f903a3247aa0f89fc5",
+      "wal_sparse.go": "5b0c5d143ae3f7a0dc6cd75cc65fd2243c573167c68d12d5bafe252267ae93ff",
+      "pages.go": "6207ed98b1a680b2a12c6db8543632191870799fbb9db60b9bb4c0aa6f70f020",
+      "fast_open_test.go": "6e8fde22040c76de4acfa12c8c872fb597b7ded55f18cd1c6b202a0a78ad7856",
+      "instance_parallel_benchmark_test.go": "1f779b3b2a4da96fe8fa17e3d1aaae7440626f30730301a5ced055e69439545d",
+      "bucket_guards_test.go": "e04d97b7800ec80e577c31692f847218b9f8f62294cb46767355d141fd7257c8",
+      "api.go": "6eeb092aa1f2776e5998ef1b73aff1b2145e494032cc600823ce447d8b6f5b95",
+      "wal_recycle.go": "e4359a491e62ce3d4db58c7dac5322fa21d9cab33febf4984228dc6a0af36a0e",
+      "buckets.go": "597c77a03ddf5b4d75272fc1be086de502f764b3ed537669a09b21c347f7c232",
+      "nvme_pipeline_test.go": "d083121f2982a17f44cef9d0c8877801eafcc716213b93d7e912fe50af6e4ea3",
+      "buffer_policy_fixed_benchmark_test.go": "411dc9ea7764ccdd303667233f249d478beed33ad19db1b3a9934b154cf79914",
+      "scan_page.go": "675f2fdd1bd30024bdd4884ce87f749a64ed504244de8d6a1f6e35ca196df6d9",
+      "nvme_research_test.go": "8cc9f0676fbc5ef0eaf46dee3f412b94ceb4ba28b5395a4f1d64bbf6f5036c6a",
+      "wal_blocks.go": "ea96012e402fe22d01b5d076b862835a74149fd13d27e4ac94318ec8d7ea6f48",
+      "bucket_locking.go": "514fe49da34bbd10691be7f4068c5770ff6fd93b171b8f44512a4d53bb34c7f2",
+      "optimistic.go": "c71fdc3e301aed08615415169d4d58972fdd261a58ccc49c5ef9dc9a48e70421",
+      "scan_page_test.go": "84fec88c33a975537d0183900e745f84b06b8c23e0ca77d0e5a12435fa02c6b1",
+      "wal_sparse_test.go": "60a5de79aa02001a624711bf2b56c2b613ba40782ad18ac304bffc8115a0c267",
+      "codec.go": "3f4cc0fb4ed8ecff5e79543a37af90a61f9986183bd423f7ed3db7df0fa2a45d",
+      "versions.go": "0cd6a62fe0592c6bc388f988511687b5d8f9f205ab2212fe81530b3e1e55e7ce",
+      "sql/opcode.go": "72f51e22b4b5f68f98b7c53a24d83ddb09f5891e7cab69b0bab8d4e6ee10a611",
+      "sql/index.go": "1cbf511289b814f8bdb430bc225256e362cfe050ab119e810b49158104d17747",
+      "sql/select_test.go": "fe2202f3b15b5a7fcceacea42fb1da028718690d70eb94238797ecca2ce6d568",
+      "sql/metadata.go": "3ddbc30f89ec6ca001878c418342dcf265f440fa0545b5860fafc2926584e4a0",
+      "sql/concurrency_test.go": "0a937042f7b1dbfb72d7a2406361c42bd969814722e708d1227ebcfc68ae105d",
+      "sql/autoincrement_test.go": "4539ef0e96d92eef868817da30384766074a557312f9636f1e6ce60e60e1949b",
+      "sql/planner.go": "e59ee64b269d642577296c648d7c0d30dc9d2708cfe2cfd13a65d55225c5b275",
+      "sql/buffer_policy_benchmark_test.go": "241342f03289f866fbc9660550dbb9001f6b21a5d519b0987294b7e4e7fb5f5b",
+      "sql/autoincrement_benchmark_test.go": "b4c6009c1b5d86df7df56f9edd16a15f6a839c552d67fbd52a93e66f5277a83b",
+      "sql/time.go": "0da9d4e0d8155b5d046b7ef3cb3416238b97143c5359621c48fc523a58b0896c",
+      "sql/index_test.go": "a92b29dd8ade8218e1012c6e814faa98f4b002b1c95293e3cc1422284292876a",
+      "sql/join.go": "84361673e98ccf85943e328f484792cce7e0d7186b0674157359f17ff45b062d",
+      "sql/parser_test.go": "62a1451c43109aa3662fec47261fb8486cd7dce2e6f33fb2cd924b9939c5fdb2",
+      "sql/ordered_scan_test.go": "b1484f89581f83fe27e0f513f838b78c63fd5e30c0cf5b92139311f5fc2350a3",
+      "sql/evolution_test.go": "af7edefdf66fd808cd9bbce8d3acc4218a974db914da7d8fc1735d906f59c479",
+      "sql/ordered_scan_benchmark_test.go": "7f275ad4bdecee0a58139f8493a68929ef03e5769d6c40030a5e92bd46f2d690",
+      "sql/membership_benchmark_test.go": "62373a426591e9a09c140fe36de8a4e66bb5b3c33354b2707f30605e2159907e",
+      "sql/execute.go": "a8a4e590059dbb0a5b3904a8f420fd89f9064e93775f05a4685b702e30413166",
+      "sql/layout.go": "058edeb795333f3462c194d5ced95760b66c92fed922d591b3ece1d312a60260",
+      "sql/sequence.go": "f7d98024c1470c2317f169b2aa41f50efce8f20ae8c693147a781b2ab80266bd",
+      "sql/sql_test.go": "50156e437ea2cbcb61f34c7ccad743c963757b9e8ab63448edc0419509e258af",
+      "sql/codec_test.go": "b4e66367ced28d9a6f21d72d143d91c004ae87960f6d56fb457aa180bec494bf",
+      "sql/group.go": "45604c2f9bc2b972c4933cb5baad526d109ce404059fedfa9d314be7a280eaf8",
+      "sql/alter.go": "22e3e29379819f399e04e1f5c1fd5eec7f87e9db94ba73dbd22fe5d66f004fa7",
+      "sql/storage.go": "9112606d34d06c5074667824e11121dc5b48ba0ce6c6e7fcaab29f8c73782759",
+      "sql/alter_parser.go": "af9e1341ed7da0e021d1173a272f769d63a1b3645eb1e3bf9b981619dd737fc5",
+      "sql/walk.go": "d684b5640117d75d5be1f89b9a3d5194bf45ddb3c153b4b52b4bc15a63370c15",
+      "sql/bucket_sql_integration_test.go": "448d951b7ed223981e037c3f140dadcfee45a57adac2cc96c3dd562da06bd73b",
+      "sql/parser.go": "d17e78858713448277e1b3072d75d5add4d5ba90092798e22c32d281998c95fa",
+      "sql/upsert.go": "626b92043e64373bf92b9867df18b428dbe0f5ae422b24c67e5ba617196ad17a",
+      "sql/expression.go": "5433a6e4700a1ce18044277db44baacc4cbf06d90b1f8477be494fbd06c6a4f4",
+      "sql/ordered_scan.go": "f2488d5c5a6bd28efcfebc243be8db4872d30ae26d171934d58db652063400e7",
+      "sql/driver.go": "58df31f80c250ff5521d81f498159e4bfea8dd375a6a56cfc0a9a1186c3c076b",
+      "sql/codec.go": "8cbaf5d4c8750395afe8038e44a4851518a01a42c4d0d6bf47346cf996989f44",
+      "sql/select.go": "1cb6e478f3fdc63745ca2051917a153b44b80f5fa717e724b92e6d0a8b9146a7",
+      "sql/storage_benchmark_test.go": "1a2338662d4a9f90744887ae606c03f41ecf6097b5f1a4381a78f9c793b9adc7"
+    },
+    "candidate": {
+      "epochs.go": "050d41f634052dae6e9668b718c7d55da83aa3990310b14cdb147d3b01691405",
+      "buffer_pool_manager.go": "668565d4398c75066716ff1f28ad018e86030a9b8f7995356c1c71f63b318f44",
+      "wal_files.go": "826889db4d4f724ff25f8acbbae5b1d3046fbad2dab47267fb9fb00a96b57110",
+      "engine_benchmark_test.go": "d464869c176ee3aec769f047fe8d107a66581cd342d0d62f8aa9700649a61281",
+      "wal_delta_test.go": "c331daffee75793e42e51ce6f40e6e85ed68bbe8777246931f02856f0a346038",
+      "concurrency_test.go": "78d0fd3aca0b03227cdce3cbb302d84cba8e74fe2659a699037f5c193e06e121",
+      "buffer_lfu.go": "03d0b8a9ce0c464c2026d22db5825834b0a3e48ddb04672f817702d56c94c1d7",
+      "buffer_lfu_test.go": "352329dd4aa63d84f4315caa491f35792439baa3c1ccfba369d726cecf4ea16b",
+      "versions_test.go": "3ff72992729a70edecba77fcfe3f0a5b5d6c8b795f8eea862e52bf68cc75c7ae",
+      "buffer_policy_benchmark_test.go": "9e6d90d2903ec9bc4ad704d540f5b0f87ca37ea3140db31abac4a528b9938f67",
+      "bucket_trees.go": "a8d573b593306f9559679ea63458c505dd4acbd8aad80d2960d8f0810dbcedb6",
+      "instance.go": "13f703f440e940099a91cd1118596ce7bc3a717fce31a48948bab92d5708d7e1",
+      "scan_reverse.go": "161879d12f23cde1ae88200a7d4c3772b4710d30c36b72f086a55adfb61e92f3",
+      "buffer_policy_crash_test.go": "5aecff73546a618bdb5e2c36bf42660e1bf83c8ec764c96c67dbd641d1f0c95c",
+      "buckets_test.go": "37715b2632fa193451215c5644efce36f0f54b18444c5501b7bc0fbf4f48198e",
+      "vacuum.go": "5e26561e0f827e32118322e15bb4d6a1afa61226d30c808183d013e4c9ebe41a",
+      "wal.go": "5bfb1c7aa565b51d942a4aa7e97d4d81d379a2cc680e7ad37f5fa0ef5a1a9dca",
+      "engine_test.go": "117c50e738fcb1f966e37bf9ad0fe28f86ae0885c91c676cf15796a431ebdf05",
+      "blink.go": "1e229498cd5cf1b8f83f84d7d173d444fa365363569773cb9b6667e69a83313a",
+      "wal_recovery_benchmark_test.go": "352f087f6365e2697bcd7640c2151ed4e17763230acbbc9e29e5a4eb6a5df491",
+      "wal_blocks_test.go": "d935a9d9d01cca63ef44171b159c06b3c7ccd89ba4fe12cad3da11b3b2e8d656",
+      "buffer_policy_scan_benchmark_test.go": "ba29ba15da33e339a4541f0d81aa1f6c885a13a938074a746091aa06a5874e2f",
+      "io_scaling_test.go": "d6603b6c67e4deae6f21bc05a79e1aa92ecaf969ef892365a2ec40cf2accd67f",
+      "buffer_policy_test.go": "d46b3de0a610d585ce20ec1eb60bb120280e78c91ec1dd338634d993251608cc",
+      "transactions.go": "aa08234e69afeca59373a39389778240cdcc3df87dbf224f87953176bae89043",
+      "buffer_policy.go": "7315e733b3eb286ffd83d38a1006f395d8d059bd7055e6af645859d0f638f599",
+      "instance_benchmark_test.go": "10aa07bcabf0d5b571539cb802329b7010411bdde264ef1655af62a2f4e4671e",
+      "wal_parallel_test.go": "a6bbea0b93961e1e59ad470506e37ded537940109252579d80828d65f2f48842",
+      "snapshot_test.go": "181120555125ffffe755b1eece0f0df8b1027a15c692b13139522538fc37c02f",
+      "buffer_optimization_test.go": "676daf399ecc88172edf8c9bd3ee185b901a3d12d0732d34ad29a4bc35f00852",
+      "buffer_benchmark_test.go": "7ee6e184c4e453e9a3d7436a8e6b8ff094fbfbe543545a759897c28e4ff14f8d",
+      "instance_test.go": "6ed2a78cdc680c03128ac28123250a3d88f302bdd8d37b7f8d9bfa64f086d751",
+      "buffer.go": "2d88856775fe517a43f26370974bb75359f36caa85ba9c161df291dda674f1fb",
+      "vacuum_test.go": "eac33f51c760d2d3ca0f46072231a0c239a8e4e5b0da00a6567511f3a44e724f",
+      "io_config_test.go": "4cf02c03d39187c193659a1b49352c8c11c4c27a7593c8a3e866c5f1b50772d2",
+      "locking.go": "d5ff27bfbef6af4e776ddebe392d0133d0c5a46a5a1f82a4e0d4e5d3c5e38825",
+      "wal_delta.go": "032d2f31095109eb103a10f722131efe66ca2a74e72ed0322aa1da070e91b0a0",
+      "wal_parallel_benchmark_test.go": "e51deed46f52fa80bcced61f948171543e9fb2876b3b3c2c25dbd3a34d652ca0",
+      "restart.go": "5636d9e2e934dddde1ac2a9de6548082c926c20342b78dc491a62d7c50bf2941",
+      "engine.go": "11c8dad402341f373af268619676b0923bd1df0dd6f3b4f183560ec3ab0fd27c",
+      "wal_sparse.go": "5b0c5d143ae3f7a0dc6cd75cc65fd2243c573167c68d12d5bafe252267ae93ff",
+      "pages.go": "6207ed98b1a680b2a12c6db8543632191870799fbb9db60b9bb4c0aa6f70f020",
+      "fast_open_test.go": "6e8fde22040c76de4acfa12c8c872fb597b7ded55f18cd1c6b202a0a78ad7856",
+      "instance_parallel_benchmark_test.go": "1f779b3b2a4da96fe8fa17e3d1aaae7440626f30730301a5ced055e69439545d",
+      "bucket_guards_test.go": "e04d97b7800ec80e577c31692f847218b9f8f62294cb46767355d141fd7257c8",
+      "api.go": "6eeb092aa1f2776e5998ef1b73aff1b2145e494032cc600823ce447d8b6f5b95",
+      "wal_recycle.go": "e4359a491e62ce3d4db58c7dac5322fa21d9cab33febf4984228dc6a0af36a0e",
+      "buckets.go": "597c77a03ddf5b4d75272fc1be086de502f764b3ed537669a09b21c347f7c232",
+      "nvme_pipeline_test.go": "d083121f2982a17f44cef9d0c8877801eafcc716213b93d7e912fe50af6e4ea3",
+      "buffer_policy_trace_test.go": "f9079fba480bfe479d9d6b2b17f5ad0577e217d865c7eb89235d76d6b04154b9",
+      "buffer_policy_fixed_benchmark_test.go": "411dc9ea7764ccdd303667233f249d478beed33ad19db1b3a9934b154cf79914",
+      "scan_page.go": "675f2fdd1bd30024bdd4884ce87f749a64ed504244de8d6a1f6e35ca196df6d9",
+      "nvme_research_test.go": "8cc9f0676fbc5ef0eaf46dee3f412b94ceb4ba28b5395a4f1d64bbf6f5036c6a",
+      "wal_blocks.go": "ea96012e402fe22d01b5d076b862835a74149fd13d27e4ac94318ec8d7ea6f48",
+      "bucket_locking.go": "514fe49da34bbd10691be7f4068c5770ff6fd93b171b8f44512a4d53bb34c7f2",
+      "optimistic.go": "c71fdc3e301aed08615415169d4d58972fdd261a58ccc49c5ef9dc9a48e70421",
+      "scan_page_test.go": "84fec88c33a975537d0183900e745f84b06b8c23e0ca77d0e5a12435fa02c6b1",
+      "wal_sparse_test.go": "60a5de79aa02001a624711bf2b56c2b613ba40782ad18ac304bffc8115a0c267",
+      "codec.go": "3f4cc0fb4ed8ecff5e79543a37af90a61f9986183bd423f7ed3db7df0fa2a45d",
+      "versions.go": "0cd6a62fe0592c6bc388f988511687b5d8f9f205ab2212fe81530b3e1e55e7ce",
+      "sql/opcode.go": "72f51e22b4b5f68f98b7c53a24d83ddb09f5891e7cab69b0bab8d4e6ee10a611",
+      "sql/index.go": "1cbf511289b814f8bdb430bc225256e362cfe050ab119e810b49158104d17747",
+      "sql/select_test.go": "fe2202f3b15b5a7fcceacea42fb1da028718690d70eb94238797ecca2ce6d568",
+      "sql/metadata.go": "3ddbc30f89ec6ca001878c418342dcf265f440fa0545b5860fafc2926584e4a0",
+      "sql/concurrency_test.go": "0a937042f7b1dbfb72d7a2406361c42bd969814722e708d1227ebcfc68ae105d",
+      "sql/autoincrement_test.go": "4539ef0e96d92eef868817da30384766074a557312f9636f1e6ce60e60e1949b",
+      "sql/planner.go": "e59ee64b269d642577296c648d7c0d30dc9d2708cfe2cfd13a65d55225c5b275",
+      "sql/buffer_policy_benchmark_test.go": "241342f03289f866fbc9660550dbb9001f6b21a5d519b0987294b7e4e7fb5f5b",
+      "sql/autoincrement_benchmark_test.go": "b4c6009c1b5d86df7df56f9edd16a15f6a839c552d67fbd52a93e66f5277a83b",
+      "sql/time.go": "0da9d4e0d8155b5d046b7ef3cb3416238b97143c5359621c48fc523a58b0896c",
+      "sql/index_test.go": "a92b29dd8ade8218e1012c6e814faa98f4b002b1c95293e3cc1422284292876a",
+      "sql/join.go": "84361673e98ccf85943e328f484792cce7e0d7186b0674157359f17ff45b062d",
+      "sql/parser_test.go": "62a1451c43109aa3662fec47261fb8486cd7dce2e6f33fb2cd924b9939c5fdb2",
+      "sql/ordered_scan_test.go": "b1484f89581f83fe27e0f513f838b78c63fd5e30c0cf5b92139311f5fc2350a3",
+      "sql/evolution_test.go": "af7edefdf66fd808cd9bbce8d3acc4218a974db914da7d8fc1735d906f59c479",
+      "sql/ordered_scan_benchmark_test.go": "7f275ad4bdecee0a58139f8493a68929ef03e5769d6c40030a5e92bd46f2d690",
+      "sql/membership_benchmark_test.go": "62373a426591e9a09c140fe36de8a4e66bb5b3c33354b2707f30605e2159907e",
+      "sql/execute.go": "a8a4e590059dbb0a5b3904a8f420fd89f9064e93775f05a4685b702e30413166",
+      "sql/layout.go": "058edeb795333f3462c194d5ced95760b66c92fed922d591b3ece1d312a60260",
+      "sql/sequence.go": "f7d98024c1470c2317f169b2aa41f50efce8f20ae8c693147a781b2ab80266bd",
+      "sql/sql_test.go": "50156e437ea2cbcb61f34c7ccad743c963757b9e8ab63448edc0419509e258af",
+      "sql/codec_test.go": "b4e66367ced28d9a6f21d72d143d91c004ae87960f6d56fb457aa180bec494bf",
+      "sql/group.go": "45604c2f9bc2b972c4933cb5baad526d109ce404059fedfa9d314be7a280eaf8",
+      "sql/alter.go": "22e3e29379819f399e04e1f5c1fd5eec7f87e9db94ba73dbd22fe5d66f004fa7",
+      "sql/storage.go": "9112606d34d06c5074667824e11121dc5b48ba0ce6c6e7fcaab29f8c73782759",
+      "sql/alter_parser.go": "af9e1341ed7da0e021d1173a272f769d63a1b3645eb1e3bf9b981619dd737fc5",
+      "sql/walk.go": "d684b5640117d75d5be1f89b9a3d5194bf45ddb3c153b4b52b4bc15a63370c15",
+      "sql/bucket_sql_integration_test.go": "448d951b7ed223981e037c3f140dadcfee45a57adac2cc96c3dd562da06bd73b",
+      "sql/parser.go": "d17e78858713448277e1b3072d75d5add4d5ba90092798e22c32d281998c95fa",
+      "sql/upsert.go": "626b92043e64373bf92b9867df18b428dbe0f5ae422b24c67e5ba617196ad17a",
+      "sql/expression.go": "5433a6e4700a1ce18044277db44baacc4cbf06d90b1f8477be494fbd06c6a4f4",
+      "sql/ordered_scan.go": "f2488d5c5a6bd28efcfebc243be8db4872d30ae26d171934d58db652063400e7",
+      "sql/driver.go": "58df31f80c250ff5521d81f498159e4bfea8dd375a6a56cfc0a9a1186c3c076b",
+      "sql/codec.go": "8cbaf5d4c8750395afe8038e44a4851518a01a42c4d0d6bf47346cf996989f44",
+      "sql/select.go": "1cb6e478f3fdc63745ca2051917a153b44b80f5fa717e724b92e6d0a8b9146a7",
+      "sql/storage_benchmark_test.go": "1a2338662d4a9f90744887ae606c03f41ecf6097b5f1a4381a78f9c793b9adc7"
+    }
+  },
+  "runs": [
+    {
+      "file": "resident-cpu1-1-original.txt",
+      "group": "resident",
+      "policy": "original",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.663663375
+    },
+    {
+      "file": "resident-cpu1-1-clock.txt",
+      "group": "resident",
+      "policy": "clock",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.6524775830000005
+    },
+    {
+      "file": "resident-cpu1-1-s3-fifo.txt",
+      "group": "resident",
+      "policy": "s3-fifo",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.3487411250000001
+    },
+    {
+      "file": "resident-cpu1-2-original.txt",
+      "group": "resident",
+      "policy": "original",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.35046616699999955
+    },
+    {
+      "file": "resident-cpu1-2-s3-fifo.txt",
+      "group": "resident",
+      "policy": "s3-fifo",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.33651629200000066
+    },
+    {
+      "file": "resident-cpu1-2-clock.txt",
+      "group": "resident",
+      "policy": "clock",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.34931929199999967
+    },
+    {
+      "file": "resident-cpu1-3-s3-fifo.txt",
+      "group": "resident",
+      "policy": "s3-fifo",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.3451813750000001
+    },
+    {
+      "file": "resident-cpu1-3-original.txt",
+      "group": "resident",
+      "policy": "original",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.33845316699999994
+    },
+    {
+      "file": "resident-cpu1-3-clock.txt",
+      "group": "resident",
+      "policy": "clock",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(ResidentRead|ResidentPin)$",
+        "-test.benchtime=2000000x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 0.3512966250000007
+    },
+    {
+      "file": "scan-cpu1-1-original.txt",
+      "group": "scan",
+      "policy": "original",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 7.815353624999999
+    },
+    {
+      "file": "scan-cpu1-1-clock.txt",
+      "group": "scan",
+      "policy": "clock",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 8.175686584
+    },
+    {
+      "file": "scan-cpu1-1-s3-fifo.txt",
+      "group": "scan",
+      "policy": "s3-fifo",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 6.578121457999998
+    },
+    {
+      "file": "scan-cpu1-2-original.txt",
+      "group": "scan",
+      "policy": "original",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 8.404264250000004
+    },
+    {
+      "file": "scan-cpu1-2-s3-fifo.txt",
+      "group": "scan",
+      "policy": "s3-fifo",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 6.466224459000003
+    },
+    {
+      "file": "scan-cpu1-2-clock.txt",
+      "group": "scan",
+      "policy": "clock",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 8.369600374999997
+    },
+    {
+      "file": "scan-cpu1-3-s3-fifo.txt",
+      "group": "scan",
+      "policy": "s3-fifo",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 7.319647625000002
+    },
+    {
+      "file": "scan-cpu1-3-original.txt",
+      "group": "scan",
+      "policy": "original",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 8.202904208
+    },
+    {
+      "file": "scan-cpu1-3-clock.txt",
+      "group": "scan",
+      "policy": "clock",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/(HotScan|HotShift|IndependentScan|StaggeredShift)$",
+        "-test.benchtime=131072x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 7.948565209000009
+    },
+    {
+      "file": "random-cpu1-1-original.txt",
+      "group": "random",
+      "policy": "original",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 5.983237207999991
+    },
+    {
+      "file": "random-cpu1-1-clock.txt",
+      "group": "random",
+      "policy": "clock",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 6.0854343750000055
+    },
+    {
+      "file": "random-cpu1-1-s3-fifo.txt",
+      "group": "random",
+      "policy": "s3-fifo",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 5.931153791
+    },
+    {
+      "file": "random-cpu1-2-original.txt",
+      "group": "random",
+      "policy": "original",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 5.9949133329999995
+    },
+    {
+      "file": "random-cpu1-2-s3-fifo.txt",
+      "group": "random",
+      "policy": "s3-fifo",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 5.743307874999999
+    },
+    {
+      "file": "random-cpu1-2-clock.txt",
+      "group": "random",
+      "policy": "clock",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 6.166920500000003
+    },
+    {
+      "file": "random-cpu1-3-s3-fifo.txt",
+      "group": "random",
+      "policy": "s3-fifo",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 6.441987957999999
+    },
+    {
+      "file": "random-cpu1-3-original.txt",
+      "group": "random",
+      "policy": "original",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 6.072508124999999
+    },
+    {
+      "file": "random-cpu1-3-clock.txt",
+      "group": "random",
+      "policy": "clock",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixed$/ColdRandom$",
+        "-test.benchtime=65536x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 6.0620943330000046
+    },
+    {
+      "file": "kv-cpu1-1-original.txt",
+      "group": "kv",
+      "policy": "original",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 11.104822083000016
+    },
+    {
+      "file": "kv-cpu1-1-clock.txt",
+      "group": "kv",
+      "policy": "clock",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 11.245582667000008
+    },
+    {
+      "file": "kv-cpu1-1-s3-fifo.txt",
+      "group": "kv",
+      "policy": "s3-fifo",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 10.692387333
+    },
+    {
+      "file": "kv-cpu1-2-original.txt",
+      "group": "kv",
+      "policy": "original",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 10.967662250000018
+    },
+    {
+      "file": "kv-cpu1-2-s3-fifo.txt",
+      "group": "kv",
+      "policy": "s3-fifo",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 11.180870874999982
+    },
+    {
+      "file": "kv-cpu1-2-clock.txt",
+      "group": "kv",
+      "policy": "clock",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 10.951296290999977
+    },
+    {
+      "file": "kv-cpu1-3-s3-fifo.txt",
+      "group": "kv",
+      "policy": "s3-fifo",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 11.069046249999985
+    },
+    {
+      "file": "kv-cpu1-3-original.txt",
+      "group": "kv",
+      "policy": "original",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 11.499522791000004
+    },
+    {
+      "file": "kv-cpu1-3-clock.txt",
+      "group": "kv",
+      "policy": "clock",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-kv.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkBufferFixedKV$",
+        "-test.benchtime=16384x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 11.422312833000007
+    },
+    {
+      "file": "sql-cpu1-1-original.txt",
+      "group": "sql",
+      "policy": "original",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 16.596768834000017
+    },
+    {
+      "file": "sql-cpu1-1-clock.txt",
+      "group": "sql",
+      "policy": "clock",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 14.723382375000028
+    },
+    {
+      "file": "sql-cpu1-1-s3-fifo.txt",
+      "group": "sql",
+      "policy": "s3-fifo",
+      "repeat": 1,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 16.104845458
+    },
+    {
+      "file": "sql-cpu1-2-original.txt",
+      "group": "sql",
+      "policy": "original",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 15.440258165999978
+    },
+    {
+      "file": "sql-cpu1-2-s3-fifo.txt",
+      "group": "sql",
+      "policy": "s3-fifo",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 15.359091541999987
+    },
+    {
+      "file": "sql-cpu1-2-clock.txt",
+      "group": "sql",
+      "policy": "clock",
+      "repeat": 2,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 16.955694042000005
+    },
+    {
+      "file": "sql-cpu1-3-s3-fifo.txt",
+      "group": "sql",
+      "policy": "s3-fifo",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 15.461514374999979
+    },
+    {
+      "file": "sql-cpu1-3-original.txt",
+      "group": "sql",
+      "policy": "original",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/original-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 16.181022834000032
+    },
+    {
+      "file": "sql-cpu1-3-clock.txt",
+      "group": "sql",
+      "policy": "clock",
+      "repeat": 3,
+      "command": [
+        "/var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-fo4w2_3_/candidate-sql.test",
+        "-test.run=^$",
+        "-test.bench=^BenchmarkSQLBufferPolicy$",
+        "-test.benchtime=8192x",
+        "-test.cpu=1",
+        "-test.count=1",
+        "-test.timeout=3m"
+      ],
+      "exit": 0,
+      "elapsed": 15.480115040999976
+    }
+  ],
+  "go": "go version go1.25.0 darwin/arm64",
+  "started_utc": "2026-12-10T08:59:52Z",
+  "finished_utc": "2026-12-10T09:06:05Z"
+}

@@ -1,0 +1,278 @@
+--- a/blink.go
++++ b/blink.go
+@@ -327,6 +327,11 @@
+ 		if p.right == 0 {
+ 			return out, nil
+ 		}
++		if t.pool.scanReadAhead > 0 {
++			if _, cached := t.pool.resident.Load(p.right); !cached {
++				t.prefetchLeaves(p.high, end, false)
++			}
++		}
+ 		p, err = t.loadPage(p.right)
+ 		if err != nil {
+ 			return nil, err
+--- a/buffer.go
++++ b/buffer.go
+@@ -56,6 +56,14 @@
+ 	capacity                        int
+ 	stopping                        bool
+ 	hits, misses, evictions         uint64
++	scanReadAhead                   int
++	readAheadSlots                  chan struct{}
++	prefetchBatches                 atomic.Uint64
++	prefetchPages                   atomic.Uint64
++	prefetchErrors                  atomic.Uint64
++	dataReads                       atomic.Uint64
++	readInFlight                    atomic.Int64
++	peakReadInFlight                atomic.Int64
+ }
+ 
+ func newBufferPool(f *directio.File, w *wal, capacity int, manager *bufferPoolManager) *bufferPool {
+@@ -120,6 +128,12 @@
+ 	return pg, nil
+ }
+ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
++	return p.pinPage(id, create, false)
++}
++
++// Speculative loads skip pages already loading and pressure requiring a wait.
++// They use the same frame directory and page publication as demand loads.
++func (p *bufferPool) pinPage(id uint64, create, speculative bool) (*frame, error) {
+ 	if id > uint64((1<<63-1)/PageSize) {
+ 		return nil, ErrCorrupt
+ 	}
+@@ -145,6 +159,10 @@
+ 		}
+ 		if f := p.frames[id]; f != nil {
+ 			if f.loading != nil {
++				if speculative {
++					p.mu.Unlock()
++					return nil, ErrBufferFull
++				}
+ 				ch := f.loading
+ 				p.mu.Unlock()
+ 				<-ch
+@@ -168,11 +186,18 @@
+ 			victim, retry := p.victimLocked(local)
+ 			if retry {
+ 				p.mu.Unlock()
++				if speculative {
++					return nil, ErrBufferFull
++				}
+ 				runtime.Gosched()
+ 				continue
+ 			}
+ 			dirty, failed := false, false
+ 			if victim == nil {
++				if speculative {
++					p.mu.Unlock()
++					return nil, ErrBufferFull
++				}
+ 				dirty, failed = p.pressureLocked(local)
+ 			}
+ 			if victim == nil {
+@@ -226,7 +251,15 @@
+ 		var err error
+ 		if !create {
+ 			var n int
++			p.dataReads.Add(1)
++			inFlight := p.readInFlight.Add(1)
++			for peak := p.peakReadInFlight.Load(); inFlight > peak; peak = p.peakReadInFlight.Load() {
++				if p.peakReadInFlight.CompareAndSwap(peak, inFlight) {
++					break
++				}
++			}
+ 			n, err = p.file.ReadAt(f.data, int64(id)*PageSize).Wait()
++			p.readInFlight.Add(-1)
+ 			if err == nil {
+ 				if n == 0 {
+ 					err = errMissingPage
+--- a/engine.go
++++ b/engine.go
+@@ -32,7 +32,11 @@
+ 	// BufferPoolPages optionally caps this file within its instance's shared
+ 	// budget. Zero permits the full instance budget; no pages are reserved.
+ 	// Configure InstanceConfig.BufferPoolPages to change the total budget.
+-	BufferPoolPages  int
++	BufferPoolPages int
++	// ScanReadAhead is an experimental scan-only window of 0..16 leaf pages.
++	// Zero disables read-ahead. Four allows up to four sibling reads per batch;
++	// routing hints come from existing parents, without changing the disk format.
++	ScanReadAhead    int
+ 	GroupCommitDelay time.Duration
+ 	FlushInterval    time.Duration
+ 	// VacuumInterval defaults to one minute; a negative value disables automatic reclamation.
+@@ -110,6 +114,9 @@
+ 	if config.MaxWALBytes < 0 {
+ 		return nil, errors.New("negative MaxWALBytes")
+ 	}
++	if config.ScanReadAhead < 0 || config.ScanReadAhead > 16 {
++		return nil, errors.New("ScanReadAhead must be in [0,16]")
++	}
+ 	if config.GroupCommitDelay < 0 || config.FlushInterval < 0 {
+ 		return nil, errors.New("negative duration")
+ 	}
+@@ -153,6 +160,10 @@
+ 		files.close()
+ 		data.Close()
+ 		return nil, err
++	}
++	db.pool.scanReadAhead = config.ScanReadAhead
++	if config.ScanReadAhead > 0 {
++		db.pool.readAheadSlots = make(chan struct{}, min(config.ScanReadAhead*4, db.pool.capacity/2))
+ 	}
+ 	go db.background()
+ 	return db, nil
+@@ -336,6 +347,12 @@
+ }
+ 
+ type Stats struct {
++	// DataPageReads counts physical page read calls; PeakDataPageReads counts
++	// overlapping calls, including queue admission, not hardware queue depth.
++	DataPageReads     uint64
++	PeakDataPageReads int64
++	// ScanPrefetchPages counts admitted speculative loads, not device I/O.
++	ScanPrefetchBatches, ScanPrefetchPages, ScanPrefetchErrors                      uint64
+ 	FreePages                                                                       int
+ 	WALBytes                                                                        int64
+ 	WALGeneration, FirstLSN, LastLSN                                                uint64
+@@ -362,6 +379,11 @@
+ 	db.wal.mu.Unlock()
+ 	s.TreeSplits = db.tree.splitCount.Load()
+ 	s.FreePages = db.tree.pageFreelist.count()
++	s.ScanPrefetchBatches = db.pool.prefetchBatches.Load()
++	s.ScanPrefetchPages = db.pool.prefetchPages.Load()
++	s.ScanPrefetchErrors = db.pool.prefetchErrors.Load()
++	s.DataPageReads = db.pool.dataReads.Load()
++	s.PeakDataPageReads = db.pool.peakReadInFlight.Load()
+ 	return s
+ }
+ 
+--- a/scan_reverse.go
++++ b/scan_reverse.go
+@@ -67,6 +67,9 @@
+ 		if upper != nil && t.compare(lower, upper) >= 0 {
+ 			return nil, ErrCorrupt
+ 		}
++		if t.pool.scanReadAhead > 0 {
++			t.prefetchLeaves(lower, start, true)
++		}
+ 		upper = lower
+ 	}
+ }
+--- /dev/null
++++ b/scan_readahead.go
+@@ -0,0 +1,112 @@
++package sokv
++
++import (
++	"errors"
++	"slices"
++	"sync"
++)
++
++// prefetchLeaves collects at most ScanReadAhead child IDs from a leaf parent.
++// They are hints only: callers still follow right links / seekBefore, including
++// leaves inserted by a concurrent split. The caller's transaction (or maintenance
++// barrier) protects these references from page reclamation until all loads end.
++func (t *blinkTree) prefetchLeaves(key, bound []byte, reverse bool) {
++	width := t.pool.scanReadAhead
++	if width == 0 {
++		return
++	}
++	id := t.root.Load()
++	for {
++		// Deriving optional hints must not cause its own demand miss or wait
++		// for dirty/pinned frames. Normal traversal already warms the parents.
++		value, cached := t.pool.resident.Load(id)
++		if !cached {
++			return
++		}
++		f := value.(*frame)
++		p := f.decoded.Load()
++		if p == nil || p.kind != pageBranch {
++			return
++		}
++		f.touch()
++		past := p.high != nil && t.compare(key, p.high) >= 0
++		if reverse {
++			past = p.high != nil && t.compare(key, p.high) > 0
++		}
++		if past {
++			if p.right == 0 {
++				return
++			}
++			id = p.right
++			continue
++		}
++		i, equal := t.search(p, key)
++		if equal && !reverse {
++			i++
++		}
++		if p.level != 1 {
++			id = p.refs[i]
++			continue
++		}
++		var ids [16]uint64
++		n := 0
++		for n < width && i >= 0 && i < len(p.refs) {
++			// A child's interval must intersect the requested scan range.
++			if !reverse && bound != nil && i > 0 && t.compare(p.keys[i-1], bound) >= 0 {
++				break
++			}
++			if reverse && i < len(p.keys) && t.compare(p.keys[i], bound) <= 0 {
++				break
++			}
++			ids[n] = p.refs[i]
++			n++
++			if reverse {
++				i--
++			} else {
++				i++
++			}
++		}
++		t.pool.prefetchPagesBatch(ids[:n])
++		return
++	}
++}
++
++// All goroutines finish before returning: no speculative read escapes the
++// transaction's epoch or races Close after its transaction has finished. Slots
++// cap per-file speculation, and each frame is unpinned independently, so even a
++// small shared pool need not hold the entire window at once. Queue capacity and
++// buffer memory remain governed by the existing shared managers.
++func (p *bufferPool) prefetchPagesBatch(ids []uint64) {
++	var wg sync.WaitGroup
++	started := false
++	for i, id := range ids {
++		if slices.Contains(ids[:i], id) {
++			continue
++		}
++		if _, cached := p.resident.Load(id); cached {
++			continue
++		}
++		select {
++		case p.readAheadSlots <- struct{}{}:
++		default:
++			continue
++		}
++		started = true
++		p.prefetchPages.Add(1)
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			defer func() { <-p.readAheadSlots }()
++			f, err := p.pinPage(id, false, true)
++			if err == nil {
++				p.unpin(f)
++			} else if !errors.Is(err, ErrBufferFull) {
++				p.prefetchErrors.Add(1)
++			}
++		}()
++	}
++	if started {
++		p.prefetchBatches.Add(1)
++	}
++	wg.Wait()
++}

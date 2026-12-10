@@ -1,0 +1,74 @@
+[
+  {
+    "name": "s3-fifo-pages131072-r1-after-profile.pprof",
+    "delay_ns": {
+      "runtime": 10757388447,
+      "wal": 24081004648,
+      "other": 483029457,
+      "tree/version": 31411459,
+      "file/io": 13301820,
+      "buffer metadata": 4820111
+    },
+    "owners_ns": {
+      "runtime.deferreturn": 10523300618,
+      "github.com/nyan233/sokv.(*wal).append": 23357230424,
+      "github.com/nyan233/sokv.(*wal).run": 544864211,
+      "github.com/nyan233/sokv.(*lockManager).release": 189470184,
+      "github.com/nyan233/sokv.(*DB).setLast": 127038784,
+      "github.com/nyan233/sokv.(*wal).flush": 178910013,
+      "github.com/nyan233/sokv.(*DB).status": 46108420,
+      "github.com/nyan233/sokv.(*blinkTree).release": 31410542,
+      "github.com/nyan233/sokv.(*Transaction).finish": 26495053,
+      "github.com/nyan233/sokv.(*Transaction).check": 46419587,
+      "runtime.unlock": 224821455,
+      "github.com/nyan233/sokv.(*Transaction).releaseBucketLocks": 17144699,
+      "github.com/nyan233/sokv.(*DB).BeginWithOptions": 13829112,
+      "runtime._LostContendedRuntimeLock": 9266374,
+      "github.com/nyan233/sokv.(*Transaction).acquireBucket": 8720632,
+      "github.com/nyan233/sokv.(*lockManager).acquire": 6614029,
+      "github.com/nyan233/sokv/internal/directio.(*scheduler).submit": 6922383,
+      "github.com/nyan233/sokv/internal/directio.(*scheduler).next": 6379437,
+      "github.com/nyan233/sokv.(*bufferBudget).notify": 3791487,
+      "github.com/nyan233/sokv.(*DB).treeFor": 1188957,
+      "github.com/nyan233/sokv.(*bufferPool).reclaimAbove": 962336,
+      "github.com/nyan233/sokv.(*bufferPool).pin": 64497,
+      "github.com/nyan233/sokv.(*blinkTree).alloc": 917,
+      "github.com/nyan233/sokv.(*bufferBudget).watch": 666,
+      "github.com/nyan233/sokv.(*bufferPool).unpin": 1125
+    }
+  },
+  {
+    "name": "s3-fifo-pages131072-r1-before-profile.pprof",
+    "delay_ns": {
+      "runtime": 10594847303,
+      "wal": 20972087127,
+      "buffer metadata": 1049817216,
+      "other": 438026853,
+      "file/io": 20820818,
+      "tree/version": 17292
+    },
+    "owners_ns": {
+      "runtime.deferreturn": 10356767510,
+      "github.com/nyan233/sokv.(*wal).append": 20406780972,
+      "github.com/nyan233/sokv.(*wal).run": 416214302,
+      "github.com/nyan233/sokv.(*bufferPool).pin": 1011458386,
+      "github.com/nyan233/sokv.(*lockManager).release": 220892283,
+      "github.com/nyan233/sokv.(*wal).flush": 149091853,
+      "github.com/nyan233/sokv.(*DB).setLast": 75325589,
+      "github.com/nyan233/sokv.(*bufferPool).unpin": 38358830,
+      "github.com/nyan233/sokv.(*DB).status": 44233642,
+      "github.com/nyan233/sokv.(*Transaction).check": 39004739,
+      "runtime.unlock": 220841432,
+      "runtime._LostContendedRuntimeLock": 17238361,
+      "github.com/nyan233/sokv.(*Transaction).finish": 15698527,
+      "github.com/nyan233/sokv.(*Transaction).releaseBucketLocks": 14722728,
+      "github.com/nyan233/sokv.(*lockManager).acquire": 11511901,
+      "github.com/nyan233/sokv/internal/directio.(*scheduler).submit": 11073189,
+      "github.com/nyan233/sokv.(*Transaction).acquireBucket": 8267639,
+      "github.com/nyan233/sokv.(*DB).BeginWithOptions": 8036929,
+      "github.com/nyan233/sokv/internal/directio.(*scheduler).next": 9747629,
+      "github.com/nyan233/sokv.(*DB).treeFor": 332876,
+      "github.com/nyan233/sokv.(*blinkTree).alloc": 17292
+    }
+  }
+]

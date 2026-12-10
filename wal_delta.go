@@ -167,7 +167,7 @@ func (p *bufferPool) redoPage(r logRecord, records []logRecord) error {
 		// A following delta must restore its full-image base, not its own LSN.
 		f.recLSN = base
 		p.dirtyCount.Add(1)
-		p.pageCache.dirtyCount.Add(1)
+		p.bufferPoolManager.dirtyCount.Add(1)
 	} else {
 		f.recLSN = min(f.recLSN, base)
 	}

@@ -53,7 +53,7 @@ func main() {
 
 保存为 `main.go` 后执行 `go run .`，输出 `hello = world (found: true)`。在本仓库中也可直接运行 `go run ./example/kv`。示例数据保存在当前目录的 `data/` 下。
 
-只读事务使用 `db.Begin(ctx, true)`；范围读取使用 `tx.Scan(start, end)`。事务读取 Begin 时的快照和自己的修改。冲突通过错误返回，由调用方决定是否重试；并发策略、配置和泛型 API 见 [KV 使用指南](docs/kv-guide.md)。
+只读事务使用 `db.Begin(ctx, true)`；范围读取使用 `tx.Scan(start, end)`。事务读取 Begin 时的快照和自己的修改。冲突通过错误返回，由调用方决定是否重试；并发策略、配置和字节 API 见 [KV 使用指南](docs/kv-guide.md)。
 
 `sokv.Open` 打开的文件数据库默认共用 128 MiB 原始页缓存预算和按 CPU 逻辑线程数配置的 I/O worker。需要独立资源或自定义容量时，用 `NewInstance` 创建实例，再通过 `instance.Open` 创建或打开文件数据库，见[实例配置示例](docs/kv-guide.md#实例与文件数据库)。
 
@@ -107,6 +107,8 @@ Bucket 句柄只在所属事务内有效，新事务需要重新打开。普通�
 
 ## Benchmark
 
+**Buffer Pool**：KV 默认 S3-FIFO；SQL 可通过 `sokvsql.NewInstance` 使用默认 CLOCK。同一 Instance 的文件和 Bucket 共用页预算与缓存管理器。1,000 Bucket、1–2 GiB 缓存的拆锁实验没有带来一致的写入提升，已撤回。[实测与限制](benchmarks/bucket-pools/README.md) · [策略对照](benchmarks/buffer-aging/README.md)。
+
 **IM SQL 并发优化**：单库 3 张表、100 万条消息，初始文件约 1.02 GB，128 MiB 页缓存。M1 Pro / macOS，保留正常持久化与后台维护，三轮中位数：
 
 | 分布与读/写协程 | 成功读请求/s（旧 → 新） | 成功写提交/s（旧 → 新） | 写 p99 ms（旧 → 新） |
@@ -142,7 +144,7 @@ Apple M1 Pro / macOS，20,000 条约 1 KiB 记录，预热后每轮 500,000 次�
 
 ## 接下来
 
-- [KV 使用指南](docs/kv-guide.md)：事务、冲突处理、配置、泛型接口与测试命令。
+- [KV 使用指南](docs/kv-guide.md)：事务、冲突处理、配置、字节接口与测试命令。
 - [SQL 快速上手](sql/README.md)：DDL/DML、时间、自增主键、结构查询与 `database/sql`；[GORM 接入](sql/gorm/README.md)。
 - [存储设计](docs/storage-overview.md)：B-link Tree、MVCC、ARIES、I/O 与当前限制；[详细不变量](docs/storage-design.md)。
 - [论文与优化记录](docs/blink-write-paper-review.md)：论文来源、已采用的思路、代码位置、实测结果及尚未实现的方向。

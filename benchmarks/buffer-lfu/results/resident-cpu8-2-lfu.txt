@@ -1,0 +1,13 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkBufferPolicy/ResidentRead-8         	 5000000	        71.70 ns/op	         0 misses/op	  13946295 ops/s	       500.0 p50-ns	      1250 p99-ns	       0 B/op	       0 allocs/op
+--- BENCH: BenchmarkBufferPolicy/ResidentRead-8
+    buffer_policy_benchmark_test.go:62: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3436264009
+    buffer_policy_benchmark_test.go:62: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3168724381
+BenchmarkBufferPolicy/ResidentPin-8          	 5000000	       109.7 ns/op	         0 misses/op	   9114881 ops/s	       875.0 p50-ns	      1750 p99-ns	       0 B/op	       0 allocs/op
+--- BENCH: BenchmarkBufferPolicy/ResidentPin-8
+    buffer_policy_benchmark_test.go:62: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-4009276399
+    buffer_policy_benchmark_test.go:62: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2860925239
+PASS

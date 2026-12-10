@@ -1,0 +1,18 @@
+{
+  "db.control": {
+    "size": 8192,
+    "sha256": "57b95d725c8b9c65e7f73cb42c61e88c0ef4a27376558c3b4fbbca12ab62dee8"
+  },
+  "db.data": {
+    "size": 1863278592,
+    "sha256": "cb889f9074b8c30777a76b986de1d9c946bdd65375a3dcd57a25f51bc1b873ff"
+  },
+  "db.wal.alt": {
+    "size": 733184,
+    "sha256": "b7c634330329492569cb41283611e5c06a8289e0d87db5826f477e2f8b38dd78"
+  },
+  "db.wal": {
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

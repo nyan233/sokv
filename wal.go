@@ -24,7 +24,8 @@ const (
 	logCLR
 	logEnd
 	logCheckpoint
-	logReclaim // durable reusable page IDs, published only after reader quiescence
+	logReclaim  // durable reusable page IDs, published only after reader quiescence
+	logFreelist // binary checkpoint chunk; Prev links the preceding chunk
 )
 const logHeaderSize = 96
 
@@ -95,7 +96,7 @@ func decodeRecord(b []byte) (logRecord, error) {
 		return r, ErrCorrupt
 	}
 	r.Kind, r.Delta = b[24], b[26]
-	if r.Kind < logBegin || r.Kind > logReclaim || b[25] > 2 || b[27] != 0 || (r.Delta != 0 && b[25] != 0) {
+	if r.Kind < logBegin || r.Kind > logFreelist || b[25] > 2 || b[27] != 0 || (r.Delta != 0 && b[25] != 0) {
 		return r, ErrCorrupt
 	}
 	v := []*uint64{&r.Page, &r.Tx, &r.Prev, &r.UndoNext, &r.Before, &r.After, &r.LSN, &r.Tree}

@@ -1,0 +1,24 @@
+=== RUN   TestPolicyCrashHelper
+--- PASS: TestPolicyCrashHelper (0.00s)
+=== RUN   TestPolicyCrashRecovery
+=== RUN   TestPolicyCrashRecovery/clock
+    buffer_policy_crash_test.go:45: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3358335770
+=== RUN   TestPolicyCrashRecovery/lfu
+    buffer_policy_crash_test.go:45: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2227810387
+=== RUN   TestPolicyCrashRecovery/aged-lfu
+    buffer_policy_crash_test.go:45: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2185244571
+=== RUN   TestPolicyCrashRecovery/s3-fifo
+    buffer_policy_crash_test.go:45: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3684805724
+=== RUN   TestPolicyCrashRecovery/sr-s3-fifo
+    buffer_policy_crash_test.go:45: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3849426947
+--- PASS: TestPolicyCrashRecovery (2.53s)
+    --- PASS: TestPolicyCrashRecovery/clock (0.52s)
+    --- PASS: TestPolicyCrashRecovery/lfu (0.51s)
+    --- PASS: TestPolicyCrashRecovery/aged-lfu (0.50s)
+    --- PASS: TestPolicyCrashRecovery/s3-fifo (0.50s)
+    --- PASS: TestPolicyCrashRecovery/sr-s3-fifo (0.50s)
+=== RUN   TestPolicyMetadataSizes
+    buffer_policy_crash_test.go:82: frame=224 manager=1296 filePool=1288 index=1064 ghostEntry=24 ghostKey=16
+--- PASS: TestPolicyMetadataSizes (0.00s)
+PASS
+ok  	github.com/nyan233/sokv	3.953s

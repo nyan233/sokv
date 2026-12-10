@@ -1,0 +1,22 @@
+File: clock.test
+Type: delay
+Time: 2026-12-10 16:11:12 CST
+Showing nodes accounting for 4115.20ms, 100% of 4115.20ms total
+Dropped 16 nodes (cum <= 20.58ms)
+Showing top 15 nodes out of 18
+      flat  flat%   sum%        cum   cum%
+ 3166.28ms 76.94% 76.94%  3166.28ms 76.94%  runtime.unlock (inline)
+  948.92ms 23.06%   100%  2235.35ms 54.32%  sync.(*Mutex).Unlock (partial-inline)
+         0     0%   100%  2206.15ms 53.61%  github.com/nyan233/sokv.(*bufferPool).pin
+         0     0%   100%  1179.93ms 28.67%  github.com/nyan233/sokv.(*bufferPool).unpin
+         0     0%   100%  3386.10ms 82.28%  github.com/nyan233/sokv.BenchmarkBufferPolicy.func1.1
+         0     0%   100%  1150.75ms 27.96%  internal/sync.(*Mutex).Lock (inline)
+         0     0%   100%  1286.43ms 31.26%  internal/sync.(*Mutex).Unlock (inline)
+         0     0%   100%  1150.75ms 27.96%  internal/sync.(*Mutex).lockSlow
+         0     0%   100%  1286.43ms 31.26%  internal/sync.(*Mutex).unlockSlow
+         0     0%   100%  1150.75ms 27.96%  internal/sync.runtime_SemacquireMutex
+         0     0%   100%  1286.43ms 31.26%  internal/sync.runtime_Semrelease
+         0     0%   100%   728.92ms 17.71%  runtime.mcall
+         0     0%   100%   728.83ms 17.71%  runtime.park_m
+         0     0%   100%   728.67ms 17.71%  runtime.parkunlock_c
+         0     0%   100%  1150.75ms 27.96%  runtime.semacquire1

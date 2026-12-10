@@ -1,0 +1,170 @@
+package sokv
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+)
+
+func readAheadKey(id int) []byte {
+	b := make([]byte, 128)
+	binary.BigEndian.PutUint64(b, uint64(id))
+	return b
+}
+
+func TestScanReadAheadSnapshotsSplitsAndReopen(t *testing.T) {
+	for _, width := range []int{0, 4, 16} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			c := testConfig(artifactDir(t))
+			c.ScanReadAhead, c.BufferPoolPages = width, 32
+			db := openTest(t, c)
+			seed := beginTest(t, db, false)
+			for i := range 1024 {
+				putTest(t, seed, readAheadKey(2*i), []byte("before"))
+			}
+			must(t, seed.Commit())
+			must(t, db.Close())
+			db = openTest(t, c)
+			defer db.Close()
+			old := beginTest(t, db, true)
+			done := make(chan error, 1)
+			go func() {
+				tx, err := db.Begin(context.Background(), false)
+				if err != nil {
+					done <- err
+					return
+				}
+				defer tx.Close()
+				for i := range 1024 {
+					if _, err = tx.Put(readAheadKey(2*i+1), []byte("new")); err != nil {
+						done <- err
+						return
+					}
+					if _, err = tx.Put(readAheadKey(2*i), []byte("after")); err != nil {
+						done <- err
+						return
+					}
+				}
+				done <- tx.Commit()
+			}()
+			for _, reverse := range []bool{false, true} {
+				lower, upper := readAheadKey(200), readAheadKey(1800)
+				var all []KeyValue
+				for {
+					var rows []KeyValue
+					var next []byte
+					var err error
+					if reverse {
+						rows, next, err = old.ScanPageReverse(lower, upper, 57)
+					} else {
+						rows, next, err = old.ScanPage(lower, upper, 57)
+					}
+					must(t, err)
+					all = append(all, rows...)
+					if next == nil {
+						break
+					}
+					if reverse {
+						upper = next
+					} else {
+						lower = next
+					}
+				}
+				if len(all) != 800 {
+					t.Fatalf("reverse=%t: got %d rows", reverse, len(all))
+				}
+				for i, row := range all {
+					id := 200 + 2*i
+					if reverse {
+						id = 1798 - 2*i
+					}
+					if !bytes.Equal(row.Key, readAheadKey(id)) || string(row.Value) != "before" {
+						t.Fatalf("reverse=%t: row %d changed snapshot or order", reverse, i)
+					}
+				}
+			}
+			must(t, <-done)
+			must(t, old.Close())
+			if width > 0 && db.Stats().ScanPrefetchPages == 0 {
+				t.Fatal("fixture did not exercise speculative loads")
+			}
+			_, err := db.Vacuum()
+			must(t, err)
+			private := beginTest(t, db, false)
+			putTest(t, private, readAheadKey(3000), []byte("private"))
+			_, _, err = private.Delete(readAheadKey(0))
+			must(t, err)
+			rows, _, err := private.ScanPageReverse(nil, nil, 1)
+			must(t, err)
+			if len(rows) != 1 || !bytes.Equal(rows[0].Key, readAheadKey(3000)) {
+				t.Fatal("read-ahead lost private writes")
+			}
+			must(t, private.Rollback())
+			must(t, db.Close())
+			db = openTest(t, c)
+			defer db.Close()
+			reader := beginTest(t, db, true)
+			rows, err = reader.Scan(nil, nil)
+			must(t, err)
+			if len(rows) != 2048 {
+				t.Fatalf("reopened scan rows=%d", len(rows))
+			}
+			must(t, reader.Close())
+		})
+	}
+}
+
+func TestScanReadAheadDoesNotWaitForPinnedPool(t *testing.T) {
+	c := testConfig(artifactDir(t))
+	c.ScanReadAhead, c.BufferPoolPages = 4, 16
+	db := openTest(t, c)
+	defer db.Close()
+	var pinned []*frame
+	for len(pinned) < c.BufferPoolPages {
+		id, err := db.tree.alloc()
+		must(t, err)
+		f, err := db.pool.pin(id, true)
+		must(t, err)
+		pinned = append(pinned, f)
+	}
+	done := make(chan struct{})
+	go func() {
+		db.pool.prefetchPagesBatch([]uint64{100000, 100001, 100002, 100003})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("speculation waited for pinned frames")
+	}
+	for _, f := range pinned {
+		db.pool.unpin(f)
+	}
+	<-done
+}
+
+func TestScanReadAheadErrorsAndValidation(t *testing.T) {
+	c := testConfig(artifactDir(t))
+	for _, width := range []int{-1, 17} {
+		c.ScanReadAhead = width
+		if db, err := Open(c); err == nil {
+			db.Close()
+			t.Fatalf("accepted width %d", width)
+		}
+	}
+	c.ScanReadAhead = 4
+	db := openTest(t, c)
+	defer db.Close()
+	missing := db.tree.next.Load() + 100
+	db.pool.prefetchPagesBatch([]uint64{missing, missing})
+	if db.Stats().ScanPrefetchErrors != 1 {
+		t.Fatal("failed speculative read not counted / deduplicated")
+	}
+	if _, err := db.pool.view(missing); !errors.Is(err, errMissingPage) {
+		t.Fatalf("demand did not surface missing page: %v", err)
+	}
+}

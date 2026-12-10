@@ -1,0 +1,102 @@
+//go:build research
+
+package sokv
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+)
+
+// An index-only diagnostic using the same seed as the public KV benchmark.
+// Opt in explicitly; artifacts are retained and no files are removed.
+func TestReadAheadLeafExperiment(t *testing.T) {
+	input := os.Getenv("SOKV_READAHEAD_INPUT")
+	if input == "" {
+		t.Skip("explicit experiment input required")
+	}
+	var c struct {
+		Mode, Layer, Case, Dir                      string
+		Rows, Cache, Width, Workers, Queries, Limit int
+	}
+	data, err := os.ReadFile(input)
+	must(t, err)
+	must(t, json.Unmarshal(data, &c))
+	i, err := NewInstance(InstanceConfig{BufferPoolPages: c.Cache, BufferPoolPolicy: BufferS3FIFO, IOWorkers: 4, QueueDepth: 256})
+	must(t, err)
+	db, err := i.Open(Config{RootDir: c.Dir, Name: "bench", ScanReadAhead: c.Width, FlushInterval: time.Hour, VacuumInterval: -1, MaxWALBytes: 1 << 60})
+	must(t, err)
+	var r struct {
+		Config                                                 any
+		Seconds, QueriesPerSecond, RowsPerSecond, P50MS, P99MS float64
+		Before, After                                          Stats
+		DataBytes                                              int64
+		AllocBytes                                             uint64
+		Go                                                     string
+	}
+	r.Config = c
+	r.Go = runtime.Version()
+	key := func(id int) []byte { b := make([]byte, 32); binary.BigEndian.PutUint64(b, uint64(id)); return b }
+	runtime.GC()
+	r.Before = db.Stats()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	samples := make([]float64, c.Queries)
+	var wg sync.WaitGroup
+	start := time.Now()
+	for w := range c.Workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for n := w; n < c.Queries; n += c.Workers {
+				lo := (n * 7919) % (c.Rows - c.Limit)
+				at := time.Now()
+				tx, err := db.Begin(context.Background(), true)
+				if err != nil {
+					panic(err)
+				}
+				rows, err := db.tree.scanLimit(key(lo), key(lo+c.Limit), c.Limit)
+				if err != nil {
+					panic(err)
+				}
+				if len(rows) != c.Limit {
+					panic("leaf count")
+				}
+				for j, row := range rows {
+					if binary.BigEndian.Uint64(row.key) != uint64(lo+j) {
+						panic("leaf order")
+					}
+				}
+				if err = tx.Close(); err != nil {
+					panic(err)
+				}
+				samples[n] = float64(time.Since(at)) / float64(time.Millisecond)
+			}
+		}()
+	}
+	wg.Wait()
+	r.Seconds = time.Since(start).Seconds()
+	r.QueriesPerSecond = float64(c.Queries) / r.Seconds
+	r.RowsPerSecond = r.QueriesPerSecond * float64(c.Limit)
+	slices.Sort(samples)
+	r.P50MS = samples[(len(samples)-1)/2]
+	r.P99MS = samples[(len(samples)-1)*99/100]
+	r.After = db.Stats()
+	runtime.ReadMemStats(&after)
+	r.AllocBytes = after.TotalAlloc - before.TotalAlloc
+	must(t, db.Close())
+	must(t, i.Close())
+	info, err := os.Stat(filepath.Join(c.Dir, "bench.data"))
+	must(t, err)
+	r.DataBytes = info.Size()
+	data, err = json.MarshalIndent(r, "", "  ")
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(c.Dir, "result.json"), data, 0600))
+}

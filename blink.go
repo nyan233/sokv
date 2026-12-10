@@ -25,10 +25,9 @@ type blinkTree struct {
 
 // Trees within one database share physical pages and the packed-version allocator.
 type treeStorage struct {
+	pageFreelist
 	pool       *bufferPool
 	next       atomic.Uint64
-	freeMu     sync.Mutex
-	free       []uint64
 	splitCount atomic.Uint64
 	versions   [16]versionShard
 }
@@ -37,14 +36,9 @@ func (t *blinkTree) search(p *diskPage, key []byte) (int, bool) {
 	return slices.BinarySearchFunc(p.keys, key, t.compare)
 }
 func (t *blinkTree) alloc() (uint64, error) {
-	t.freeMu.Lock()
-	if n := len(t.free); n != 0 {
-		id := t.free[n-1]
-		t.free = t.free[:n-1]
-		t.freeMu.Unlock()
+	if id, ok := t.pageFreelist.take(); ok {
 		return id, nil
 	}
-	t.freeMu.Unlock()
 	id := t.next.Add(1) - 1
 	if id > uint64((1<<63-1)/PageSize) {
 		return 0, fmt.Errorf("page address overflow")

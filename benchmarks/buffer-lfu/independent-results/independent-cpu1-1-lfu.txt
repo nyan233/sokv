@@ -1,0 +1,9 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkBufferIndependentScan 	   65536	      5282 ns/op	         0.1000 misses/op	    189318 ops/s	       125.0 p50-ns	     68166 p99-ns	     900 B/op	       0 allocs/op
+--- BENCH: BenchmarkBufferIndependentScan
+    buffer_policy_scan_benchmark_test.go:17: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1621828283
+    buffer_policy_scan_benchmark_test.go:17: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3569129981
+PASS

@@ -1,0 +1,11 @@
+# Preserve benchmark evidence and archived sources byte-for-byte across platforms.
+benchmarks/bucket-pools/** -text
+benchmarks/buffer-aging/** -text
+benchmarks/buffer-lfu/** -text
+benchmarks/freelist/** -text
+benchmarks/read-ahead/** -text
+benchmarks/**/*.csv whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+
+# Raw profiler output and patch context intentionally contain whitespace.
+benchmarks/bucket-pools/paired/sample-raw.txt -whitespace
+benchmarks/read-ahead/implementation.patch -whitespace

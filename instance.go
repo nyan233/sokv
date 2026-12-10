@@ -20,6 +20,9 @@ type InstanceConfig struct {
 	// Zero selects 16384 pages (128 MiB of raw page data), allocated on demand.
 	// Decoded views, WAL buffers and transaction state require additional memory.
 	BufferPoolPages int
+	// BufferPoolPolicy selects page replacement. Empty uses S3-FIFO. CLOCK
+	// is also supported; all share the same pin and durability protocol.
+	BufferPoolPolicy BufferPoolPolicy
 	// IOWorkers is the number of native I/O workers shared by all files.
 	// Zero uses the logical CPU count reported by runtime.NumCPU.
 	IOWorkers int
@@ -28,19 +31,19 @@ type InstanceConfig struct {
 	QueueDepth int
 }
 
-// Instance owns a shared page cache and native I/O engine. Transactions and
+// Instance owns a shared buffer pool manager and native I/O engine. Transactions and
 // durability remain local to each DB; cross-database transactions are not offered.
 // Use NewInstance or DefaultInstance; the zero value is not initialized.
 type Instance struct {
-	mu        sync.Mutex
-	cache     *pageCache
-	ioOptions directio.Options
-	ioEngine  *directio.Engine // created at the first Open that needs native I/O
-	databases map[string]*DB   // nil reserves a path while Open is running
-	opening   sync.WaitGroup
-	closed    bool
-	closeOnce sync.Once
-	closeErr  error
+	mu                sync.Mutex
+	bufferPoolManager *bufferPoolManager
+	ioOptions         directio.Options
+	ioEngine          *directio.Engine // created at the first Open that needs native I/O
+	databases         map[string]*DB   // nil reserves a path while Open is running
+	opening           sync.WaitGroup
+	closed            bool
+	closeOnce         sync.Once
+	closeErr          error
 }
 
 // NewInstance creates an independent resource budget. Close the instance when
@@ -52,6 +55,13 @@ func NewInstance(config InstanceConfig) (*Instance, error) {
 	if config.BufferPoolPages < 16 {
 		return nil, errors.New("BufferPoolPages must be at least 16")
 	}
+	policy := config.BufferPoolPolicy
+	if policy == "" {
+		policy = BufferS3FIFO
+	}
+	if !policy.valid() {
+		return nil, fmt.Errorf("unknown BufferPoolPolicy %q", policy)
+	}
 	opts := directio.Options{
 		QueueDepth: cmp.Or(config.QueueDepth, directio.DefaultQueueDepth),
 		Workers:    cmp.Or(config.IOWorkers, directio.DefaultWorkers()),
@@ -59,7 +69,9 @@ func NewInstance(config InstanceConfig) (*Instance, error) {
 	if err := opts.Validate(); err != nil {
 		return nil, err
 	}
-	return &Instance{cache: newPageCache(config.BufferPoolPages), ioOptions: opts, databases: make(map[string]*DB)}, nil
+	m := newBufferPoolManager(config.BufferPoolPages)
+	m.policy = policy
+	return &Instance{bufferPoolManager: m, ioOptions: opts, databases: make(map[string]*DB)}, nil
 }
 
 var defaultInstance = sync.OnceValue(func() *Instance {
@@ -76,7 +88,7 @@ func DefaultInstance() *Instance { return defaultInstance() }
 // Config.BufferPoolPages optionally caps this file's share; it reserves no pages
 // and cannot exceed the instance budget. A path has one live DB handle per instance.
 func (i *Instance) Open(config Config) (*DB, error) {
-	if i == nil || i.cache == nil {
+	if i == nil || i.bufferPoolManager == nil {
 		return nil, ErrClosed
 	}
 	if config.RootDir == "" {
@@ -89,10 +101,10 @@ func (i *Instance) Open(config Config) (*DB, error) {
 		return nil, errors.New("invalid database name")
 	}
 	if config.BufferPoolPages == 0 {
-		config.BufferPoolPages = i.cache.capacity
+		config.BufferPoolPages = i.bufferPoolManager.capacity
 	}
-	if config.BufferPoolPages < 16 || config.BufferPoolPages > i.cache.capacity {
-		return nil, fmt.Errorf("BufferPoolPages must be in [16,%d]; configure NewInstance for a larger shared budget", i.cache.capacity)
+	if config.BufferPoolPages < 16 || config.BufferPoolPages > i.bufferPoolManager.capacity {
+		return nil, fmt.Errorf("BufferPoolPages must be in [16,%d]; configure NewInstance for a larger shared budget", i.bufferPoolManager.capacity)
 	}
 	root, err := filepath.Abs(config.RootDir)
 	if err != nil {
@@ -156,7 +168,7 @@ func (i *Instance) openIOEngine() (*directio.Engine, error) {
 // Close refuses new Opens and transactions on every owned DB, then drains them.
 // Closing one instance does not affect the default or other instances.
 func (i *Instance) Close() error {
-	if i == nil || i.cache == nil {
+	if i == nil || i.bufferPoolManager == nil {
 		return nil
 	}
 	i.closeOnce.Do(func() {
@@ -179,7 +191,7 @@ func (i *Instance) Close() error {
 		if i.ioEngine != nil {
 			i.closeErr = errors.Join(i.closeErr, i.ioEngine.Close())
 		}
-		i.cache.close()
+		i.bufferPoolManager.close()
 	})
 	return i.closeErr
 }
@@ -188,6 +200,7 @@ func (i *Instance) Close() error {
 // Counter fields aggregate the currently attached databases, not closed handles.
 type InstanceStats struct {
 	OpenDatabases, BufferCapacity, CachedPages int
+	BufferPoolPolicy                           BufferPoolPolicy
 	IOWorkers, QueueDepth                      int
 	DirtyPages                                 int64
 	CacheHits, CacheMisses, Evictions          uint64
@@ -195,10 +208,11 @@ type InstanceStats struct {
 
 func (i *Instance) Stats() InstanceStats {
 	var s InstanceStats
-	if i == nil || i.cache == nil {
+	if i == nil || i.bufferPoolManager == nil {
 		return s
 	}
 	s.IOWorkers, s.QueueDepth = i.ioOptions.Workers, i.ioOptions.QueueDepth
+	s.BufferPoolPolicy = i.bufferPoolManager.policy
 	i.mu.Lock()
 	for _, db := range i.databases {
 		if db != nil {
@@ -206,14 +220,14 @@ func (i *Instance) Stats() InstanceStats {
 		}
 	}
 	i.mu.Unlock()
-	i.cache.mu.Lock()
-	s.BufferCapacity, s.CachedPages = i.cache.capacity, len(i.cache.clock)
-	s.DirtyPages = i.cache.dirtyCount.Load()
-	for p := range i.cache.pools {
-		s.CacheHits += p.hits + p.readHits.Load()
+	i.bufferPoolManager.mu.Lock()
+	s.BufferCapacity, s.CachedPages = i.bufferPoolManager.capacity, len(i.bufferPoolManager.frames)
+	s.DirtyPages = i.bufferPoolManager.dirtyCount.Load()
+	for p := range i.bufferPoolManager.pools {
+		s.CacheHits += p.hits + p.readHits.Load() + p.pinHits.Load()
 		s.CacheMisses += p.misses
 		s.Evictions += p.evictions
 	}
-	i.cache.mu.Unlock()
+	i.bufferPoolManager.mu.Unlock()
 	return s
 }

@@ -3,7 +3,6 @@ package sokv
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -71,9 +70,7 @@ func (db *DB) Vacuum() (stats VacuumStats, err error) {
 	if err = db.rotateOnline(keep, hook); err != nil {
 		return stats, fmt.Errorf("vacuum rotate: %w", err)
 	}
-	db.tree.freeMu.Lock()
-	stats.FreePages = len(db.tree.free)
-	db.tree.freeMu.Unlock()
+	stats.FreePages = db.tree.pageFreelist.count()
 	db.wal.mu.Lock()
 	stats.WALBytesAfter = db.wal.nextOffset
 	stats.FirstRetainedLSN = db.wal.base
@@ -318,10 +315,7 @@ func (db *DB) reclaimPages(ready []uint64, stats *VacuumStats) error {
 		n := min(len(ready), 256)
 		batch := ready[:n]
 		ready = ready[n:]
-		var b []byte
-		for _, id := range batch {
-			b = binary.LittleEndian.AppendUint64(b, id)
-		}
+		b := encodeFreePages(batch)
 		lsn, err := db.wal.add(logRecord{Kind: logReclaim, Data: b})
 		if err != nil {
 			return err
@@ -329,9 +323,10 @@ func (db *DB) reclaimPages(ready []uint64, stats *VacuumStats) error {
 		if err = db.wal.flush(lsn); err != nil {
 			return err
 		}
-		db.tree.freeMu.Lock()
-		db.tree.free = append(db.tree.free, batch...)
-		db.tree.freeMu.Unlock()
+		if db.vacuumHook != nil {
+			db.vacuumHook("reclaim-synced")
+		}
+		db.tree.pageFreelist.release(batch)
 		stats.ReclaimedPages += len(batch)
 	}
 	return nil
@@ -343,21 +338,13 @@ func (db *DB) vacuumCheckpoint() (uint64, error) {
 	c := checkpoint{Transactions: maps.Clone(db.states), NextTx: db.nextTx, Clock: db.clock, NextPage: db.tree.next.Load()}
 	db.stateMu.Unlock()
 	c.Dirty = db.pool.dirtyTable()
-	db.tree.freeMu.Lock()
-	c.FreePages = slices.Clone(db.tree.free)
-	db.tree.freeMu.Unlock()
-	b, err := json.Marshal(c)
-	if err != nil {
-		return 0, err
-	}
-	lsn, err := db.wal.add(logRecord{Kind: logCheckpoint, Data: b})
+	lsn, keep, err := db.appendCheckpoint(c)
 	if err != nil {
 		return 0, err
 	}
 	if err = db.wal.flush(lsn); err != nil {
 		return 0, err
 	}
-	keep := lsn
 	for _, rec := range c.Dirty {
 		keep = min(keep, rec)
 	}

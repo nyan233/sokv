@@ -1,0 +1,24 @@
+=== RUN   TestLargeBucketWorkload
+    buffer_bucket_large_benchmark_test.go:150: opened in 0.230s; warming all tables
+    buffer_bucket_large_benchmark_test.go:196: warm seconds=7.244 cached_pages=227451; writing
+    buffer_bucket_large_benchmark_test.go:298: writes=524288 duration=8.088s rows/s=64823; verifying
+--- PASS: TestLargeBucketWorkload (27.18s)
+PASS
+       27.51 real        26.70 user        42.69 sys
+          5096013824  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             2422083  page reclaims
+                 239  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                1677  signals received
+             1205388  voluntary context switches
+             1745147  involuntary context switches
+        204098202257  instructions retired
+        205049605244  cycles elapsed
+         11725775536  peak memory footprint

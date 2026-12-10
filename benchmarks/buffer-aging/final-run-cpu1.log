@@ -1,0 +1,163 @@
+resident-cpu1-1-original.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        27.93 ns/op	         0 misses/op	  35804650 ops/s	        42.00 p50-ns	       125.0 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        29.91 ns/op	         0 misses/op	  33432773 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-1-clock.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        31.70 ns/op	         0 misses/op	  31548437 ops/s	        42.00 p50-ns	       125.0 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        31.47 ns/op	         0 misses/op	  31773140 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-1-s3-fifo.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        25.52 ns/op	         0 misses/op	  39183353 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        30.56 ns/op	         0 misses/op	  32727198 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-2-original.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        22.07 ns/op	         0 misses/op	  45309008 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        29.64 ns/op	         0 misses/op	  33732786 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-2-s3-fifo.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        22.72 ns/op	         0 misses/op	  44007144 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        30.71 ns/op	         0 misses/op	  32566328 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-2-clock.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        20.07 ns/op	         0 misses/op	  49817026 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        31.45 ns/op	         0 misses/op	  31796608 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-3-s3-fifo.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        24.44 ns/op	         0 misses/op	  40919565 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        32.59 ns/op	         0 misses/op	  30685063 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-3-original.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        20.83 ns/op	         0 misses/op	  48004993 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        30.51 ns/op	         0 misses/op	  32778467 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+resident-cpu1-3-clock.txt
+BenchmarkBufferFixed/ResidentRead         	 2000000	        21.31 ns/op	         0 misses/op	  46927382 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+BenchmarkBufferFixed/ResidentPin          	 2000000	        31.95 ns/op	         0 misses/op	  31302946 ops/s	        42.00 p50-ns	        84.00 p99-ns	       0 B/op	       0 allocs/op
+scan-cpu1-1-original.txt
+BenchmarkBufferFixed/HotScan         	  131072	     11381 ns/op	         0.1654 misses/op	     87865 ops/s	       125.0 p50-ns	    142833 p99-ns	    1477 B/op	       1 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	     11157 ns/op	         0.1714 misses/op	     89631 ops/s	       125.0 p50-ns	    121875 p99-ns	    1532 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	     12432 ns/op	         0.1654 misses/op	     80436 ops/s	       125.0 p50-ns	    136375 p99-ns	    1478 B/op	       1 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	     13107 ns/op	         0.1714 misses/op	     76296 ops/s	       125.0 p50-ns	    118959 p99-ns	    1532 B/op	       1 allocs/op
+scan-cpu1-1-clock.txt
+BenchmarkBufferFixed/HotScan         	  131072	     11531 ns/op	         0.1654 misses/op	     86721 ops/s	       125.0 p50-ns	    126958 p99-ns	    1493 B/op	       1 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	     14404 ns/op	         0.1714 misses/op	     69424 ops/s	       125.0 p50-ns	    130083 p99-ns	    1549 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	     15013 ns/op	         0.1654 misses/op	     66611 ops/s	       125.0 p50-ns	    143333 p99-ns	    1493 B/op	       1 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	     18131 ns/op	         0.1714 misses/op	     55155 ops/s	       166.0 p50-ns	    202250 p99-ns	    1549 B/op	       1 allocs/op
+scan-cpu1-1-s3-fifo.txt
+BenchmarkBufferFixed/HotScan         	  131072	      6107 ns/op	         0.1000 misses/op	    163747 ops/s	       125.0 p50-ns	     95750 p99-ns	     902 B/op	       0 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	      8855 ns/op	         0.1493 misses/op	    112930 ops/s	       125.0 p50-ns	    113375 p99-ns	    1348 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	      5435 ns/op	         0.1000 misses/op	    183976 ops/s	       125.0 p50-ns	     86417 p99-ns	     902 B/op	       0 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	      8942 ns/op	         0.1493 misses/op	    111826 ops/s	       125.0 p50-ns	    122333 p99-ns	    1348 B/op	       1 allocs/op
+scan-cpu1-2-original.txt
+BenchmarkBufferFixed/HotScan         	  131072	     10802 ns/op	         0.1654 misses/op	     92578 ops/s	       125.0 p50-ns	    108458 p99-ns	    1477 B/op	       1 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	     11631 ns/op	         0.1714 misses/op	     85976 ops/s	       125.0 p50-ns	    124584 p99-ns	    1532 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	     11387 ns/op	         0.1654 misses/op	     87816 ops/s	       125.0 p50-ns	    116792 p99-ns	    1477 B/op	       1 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	     11138 ns/op	         0.1714 misses/op	     89787 ops/s	       125.0 p50-ns	    132500 p99-ns	    1532 B/op	       1 allocs/op
+scan-cpu1-2-s3-fifo.txt
+BenchmarkBufferFixed/HotScan         	  131072	      5912 ns/op	         0.1000 misses/op	    169157 ops/s	       125.0 p50-ns	     91333 p99-ns	     902 B/op	       0 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	      9659 ns/op	         0.1493 misses/op	    103533 ops/s	       125.0 p50-ns	    108834 p99-ns	    1347 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	      5759 ns/op	         0.1000 misses/op	    173628 ops/s	       125.0 p50-ns	     99458 p99-ns	     902 B/op	       0 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	      9172 ns/op	         0.1493 misses/op	    109024 ops/s	       125.0 p50-ns	    119750 p99-ns	    1348 B/op	       1 allocs/op
+scan-cpu1-2-clock.txt
+BenchmarkBufferFixed/HotScan         	  131072	     13067 ns/op	         0.1654 misses/op	     76526 ops/s	       125.0 p50-ns	    135750 p99-ns	    1493 B/op	       1 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	     11848 ns/op	         0.1714 misses/op	     84401 ops/s	       125.0 p50-ns	    107917 p99-ns	    1549 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	     11238 ns/op	         0.1654 misses/op	     88983 ops/s	       125.0 p50-ns	    125209 p99-ns	    1493 B/op	       1 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	     12144 ns/op	         0.1714 misses/op	     82345 ops/s	       125.0 p50-ns	    144959 p99-ns	    1549 B/op	       1 allocs/op
+scan-cpu1-3-s3-fifo.txt
+BenchmarkBufferFixed/HotScan         	  131072	      5659 ns/op	         0.1000 misses/op	    176718 ops/s	       125.0 p50-ns	     88292 p99-ns	     902 B/op	       0 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	      9130 ns/op	         0.1493 misses/op	    109529 ops/s	       125.0 p50-ns	    111083 p99-ns	    1348 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	      6333 ns/op	         0.1000 misses/op	    157913 ops/s	       166.0 p50-ns	     70833 p99-ns	     902 B/op	       0 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	      8775 ns/op	         0.1493 misses/op	    113961 ops/s	       125.0 p50-ns	     94292 p99-ns	    1348 B/op	       1 allocs/op
+scan-cpu1-3-original.txt
+BenchmarkBufferFixed/HotScan         	  131072	     10658 ns/op	         0.1654 misses/op	     93825 ops/s	       125.0 p50-ns	    160042 p99-ns	    1478 B/op	       1 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	     11556 ns/op	         0.1714 misses/op	     86535 ops/s	       125.0 p50-ns	    117583 p99-ns	    1532 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	     11599 ns/op	         0.1654 misses/op	     86218 ops/s	       125.0 p50-ns	    112375 p99-ns	    1477 B/op	       1 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	     15290 ns/op	         0.1714 misses/op	     65403 ops/s	       167.0 p50-ns	    132958 p99-ns	    1532 B/op	       1 allocs/op
+scan-cpu1-3-clock.txt
+BenchmarkBufferFixed/HotScan         	  131072	     11680 ns/op	         0.1654 misses/op	     85618 ops/s	       208.0 p50-ns	    121458 p99-ns	    1493 B/op	       1 allocs/op
+BenchmarkBufferFixed/HotShift        	  131072	     12323 ns/op	         0.1714 misses/op	     81151 ops/s	       167.0 p50-ns	    124042 p99-ns	    1549 B/op	       1 allocs/op
+BenchmarkBufferFixed/IndependentScan 	  131072	     11412 ns/op	         0.1654 misses/op	     87630 ops/s	       208.0 p50-ns	    131958 p99-ns	    1494 B/op	       1 allocs/op
+BenchmarkBufferFixed/StaggeredShift  	  131072	     11937 ns/op	         0.1714 misses/op	     83775 ops/s	       125.0 p50-ns	    118083 p99-ns	    1548 B/op	       1 allocs/op
+random-cpu1-1-original.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     89081 ns/op	         0.8780 misses/op	     11226 ops/s	     92958 p50-ns	    288708 p99-ns	    7857 B/op	       8 allocs/op
+random-cpu1-1-clock.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     81123 ns/op	         0.8780 misses/op	     12327 ops/s	     90750 p50-ns	    243375 p99-ns	    7942 B/op	       8 allocs/op
+random-cpu1-1-s3-fifo.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     78333 ns/op	         0.8752 misses/op	     12766 ops/s	     90250 p50-ns	    242958 p99-ns	    7896 B/op	       8 allocs/op
+random-cpu1-2-original.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     76499 ns/op	         0.8780 misses/op	     13072 ops/s	     86917 p50-ns	    147750 p99-ns	    7859 B/op	       8 allocs/op
+random-cpu1-2-s3-fifo.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     77337 ns/op	         0.8752 misses/op	     12930 ops/s	     88458 p50-ns	    167208 p99-ns	    7896 B/op	       8 allocs/op
+random-cpu1-2-clock.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     79272 ns/op	         0.8780 misses/op	     12615 ops/s	     88959 p50-ns	    206000 p99-ns	    7943 B/op	       8 allocs/op
+random-cpu1-3-s3-fifo.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     76917 ns/op	         0.8752 misses/op	     13001 ops/s	     89834 p50-ns	    243416 p99-ns	    7896 B/op	       8 allocs/op
+random-cpu1-3-original.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     80534 ns/op	         0.8780 misses/op	     12417 ops/s	     90500 p50-ns	    238792 p99-ns	    7858 B/op	       8 allocs/op
+random-cpu1-3-clock.txt
+BenchmarkBufferFixed/ColdRandom         	   65536	     80599 ns/op	         0.8780 misses/op	     12407 ops/s	     90333 p50-ns	    227750 p99-ns	    7943 B/op	       8 allocs/op
+kv-cpu1-1-original.txt
+BenchmarkBufferFixedKV/Read         	   16384	     21523 ns/op	         0.2807 misses/op	     46462 ops/s	      1458 p50-ns	    131541 p99-ns	    2917 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    420241 ns/op	         0.3584 misses/op	      2380 ops/s	      4208 p50-ns	   4435166 p99-ns	    9023 B/op	      10 allocs/op
+kv-cpu1-1-clock.txt
+BenchmarkBufferFixedKV/Read         	   16384	     21229 ns/op	         0.2806 misses/op	     47106 ops/s	      1583 p50-ns	    115416 p99-ns	    2943 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    414305 ns/op	         0.3583 misses/op	      2414 ops/s	      4417 p50-ns	   3758584 p99-ns	    9055 B/op	      10 allocs/op
+kv-cpu1-1-s3-fifo.txt
+BenchmarkBufferFixedKV/Read         	   16384	     24009 ns/op	         0.2808 misses/op	     41652 ops/s	      1708 p50-ns	    138542 p99-ns	    2945 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    425604 ns/op	         0.3586 misses/op	      2350 ops/s	      4500 p50-ns	   4050417 p99-ns	    9068 B/op	      10 allocs/op
+kv-cpu1-2-original.txt
+BenchmarkBufferFixedKV/Read         	   16384	     21987 ns/op	         0.2806 misses/op	     45482 ops/s	      1708 p50-ns	    144875 p99-ns	    2916 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    473410 ns/op	         0.3583 misses/op	      2112 ops/s	      6750 p50-ns	   4626625 p99-ns	    9022 B/op	      10 allocs/op
+kv-cpu1-2-s3-fifo.txt
+BenchmarkBufferFixedKV/Read         	   16384	     22347 ns/op	         0.2810 misses/op	     44748 ops/s	      1667 p50-ns	    120042 p99-ns	    2945 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    439642 ns/op	         0.3583 misses/op	      2275 ops/s	      5709 p50-ns	   4022166 p99-ns	    9059 B/op	      10 allocs/op
+kv-cpu1-2-clock.txt
+BenchmarkBufferFixedKV/Read         	   16384	     22282 ns/op	         0.2806 misses/op	     44878 ops/s	      1416 p50-ns	    119625 p99-ns	    2944 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    417368 ns/op	         0.3583 misses/op	      2396 ops/s	      4584 p50-ns	   4672083 p99-ns	    9057 B/op	      10 allocs/op
+kv-cpu1-3-s3-fifo.txt
+BenchmarkBufferFixedKV/Read         	   16384	     23255 ns/op	         0.2790 misses/op	     43001 ops/s	      1916 p50-ns	    121667 p99-ns	    2927 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    487262 ns/op	         0.3577 misses/op	      2052 ops/s	      7250 p50-ns	   4276958 p99-ns	    9049 B/op	      10 allocs/op
+kv-cpu1-3-original.txt
+BenchmarkBufferFixedKV/Read         	   16384	     23031 ns/op	         0.2806 misses/op	     43420 ops/s	      1625 p50-ns	    147875 p99-ns	    2916 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    558619 ns/op	         0.3583 misses/op	      1790 ops/s	      8958 p50-ns	   4618625 p99-ns	    9022 B/op	      10 allocs/op
+kv-cpu1-3-clock.txt
+BenchmarkBufferFixedKV/Read         	   16384	     24788 ns/op	         0.2806 misses/op	     40342 ops/s	      1833 p50-ns	    121791 p99-ns	    2943 B/op	       4 allocs/op
+BenchmarkBufferFixedKV/Mixed        	   16384	    522739 ns/op	         0.3588 misses/op	      1913 ops/s	     10250 p50-ns	   4698750 p99-ns	    9062 B/op	      10 allocs/op
+sql-cpu1-1-original.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     79993 ns/op	         0.8444 misses/op	     12501 ops/s	    302041 p99-ns	   13518 B/op	      80 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    543425 ns/op	         0.3785 misses/op	      1840 ops/s	   5588792 p99-ns	   14116 B/op	      66 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     42393 ns/op	         0.5884 misses/op	     23589 ops/s	    476792 p99-ns	   20489 B/op	     147 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     41942 ns/op	         0.5729 misses/op	     23842 ops/s	    431000 p99-ns	   20383 B/op	     148 allocs/op
+sql-cpu1-1-clock.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     40466 ns/op	         0.4420 misses/op	     24712 ops/s	    217875 p99-ns	    9084 B/op	      62 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    568651 ns/op	         0.6366 misses/op	      1759 ops/s	   5496417 p99-ns	   16605 B/op	      68 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     42218 ns/op	         0.6283 misses/op	     23686 ops/s	    409625 p99-ns	   20903 B/op	     148 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     56876 ns/op	         0.6252 misses/op	     17582 ops/s	    863917 p99-ns	   20917 B/op	     149 allocs/op
+sql-cpu1-1-s3-fifo.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     59347 ns/op	         0.7246 misses/op	     16850 ops/s	    196000 p99-ns	   11647 B/op	      65 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    552316 ns/op	         0.6268 misses/op	      1811 ops/s	   4699708 p99-ns	   16537 B/op	      68 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     40184 ns/op	         0.5635 misses/op	     24885 ops/s	    499333 p99-ns	   20750 B/op	     154 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     45276 ns/op	         0.6421 misses/op	     22087 ops/s	    564667 p99-ns	   21450 B/op	     155 allocs/op
+sql-cpu1-2-original.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     62038 ns/op	         0.7867 misses/op	     16119 ops/s	    264333 p99-ns	   12623 B/op	      73 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    578450 ns/op	         0.5486 misses/op	      1729 ops/s	   5667500 p99-ns	   15769 B/op	      67 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     47408 ns/op	         0.6273 misses/op	     21094 ops/s	    678500 p99-ns	   20834 B/op	     148 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     48220 ns/op	         0.6526 misses/op	     20738 ops/s	    614250 p99-ns	   21107 B/op	     149 allocs/op
+sql-cpu1-2-s3-fifo.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     55451 ns/op	         0.6593 misses/op	     18034 ops/s	    236917 p99-ns	   11058 B/op	      64 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    491129 ns/op	         0.5005 misses/op	      2036 ops/s	   4437167 p99-ns	   14960 B/op	      67 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     37920 ns/op	         0.4280 misses/op	     26372 ops/s	    514958 p99-ns	   18722 B/op	     140 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     44570 ns/op	         0.6182 misses/op	     22436 ops/s	    639625 p99-ns	   21218 B/op	     154 allocs/op
+sql-cpu1-2-clock.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     69128 ns/op	         0.7897 misses/op	     14466 ops/s	    228042 p99-ns	   12751 B/op	      74 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    527091 ns/op	         0.4918 misses/op	      1897 ops/s	   5344958 p99-ns	   14842 B/op	      66 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     46893 ns/op	         0.5735 misses/op	     21325 ops/s	    569542 p99-ns	   20412 B/op	     147 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     43883 ns/op	         0.5344 misses/op	     22788 ops/s	    615875 p99-ns	   20084 B/op	     148 allocs/op
+sql-cpu1-3-s3-fifo.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     45447 ns/op	         0.4912 misses/op	     22003 ops/s	    245291 p99-ns	    9543 B/op	      63 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    508416 ns/op	         0.5004 misses/op	      1967 ops/s	   6560875 p99-ns	   15396 B/op	      67 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     39401 ns/op	         0.5245 misses/op	     25380 ops/s	    491625 p99-ns	   20401 B/op	     153 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     43918 ns/op	         0.6169 misses/op	     22770 ops/s	    563250 p99-ns	   21210 B/op	     154 allocs/op
+sql-cpu1-3-original.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     42373 ns/op	         0.5470 misses/op	     23600 ops/s	    238333 p99-ns	    9982 B/op	      63 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    531363 ns/op	         0.4933 misses/op	      1882 ops/s	   5375584 p99-ns	   14810 B/op	      66 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     47358 ns/op	         0.5897 misses/op	     21116 ops/s	    777959 p99-ns	   20500 B/op	     147 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     47875 ns/op	         0.6256 misses/op	     20888 ops/s	    452500 p99-ns	   20863 B/op	     149 allocs/op
+sql-cpu1-3-clock.txt
+BenchmarkSQLBufferPolicy/Point         	    8192	     42878 ns/op	         0.5137 misses/op	     23322 ops/s	    161750 p99-ns	    9731 B/op	      63 allocs/op
+BenchmarkSQLBufferPolicy/Mixed         	    8192	    463572 ns/op	         0.6376 misses/op	      2157 ops/s	   4410417 p99-ns	   16618 B/op	      68 allocs/op
+BenchmarkSQLBufferPolicy/HotScan       	    8192	     47331 ns/op	         0.6266 misses/op	     21128 ops/s	    474500 p99-ns	   20889 B/op	     148 allocs/op
+BenchmarkSQLBufferPolicy/HotShift      	    8192	     49773 ns/op	         0.6072 misses/op	     20091 ops/s	    622875 p99-ns	   20750 B/op	     148 allocs/op
+Completed; retained binaries: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-buffer-aging-tyr7aekh

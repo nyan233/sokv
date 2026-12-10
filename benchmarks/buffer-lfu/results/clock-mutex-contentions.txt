@@ -1,0 +1,22 @@
+File: clock.test
+Type: contentions
+Time: 2026-12-10 16:11:12 CST
+Showing nodes accounting for 355790, 100% of 355790 total
+Dropped 16 nodes (cum <= 1778)
+Showing top 15 nodes out of 18
+      flat  flat%   sum%        cum   cum%
+    236540 66.48% 66.48%     236540 66.48%  runtime.unlock (inline)
+    119250 33.52%   100%     216430 60.83%  sync.(*Mutex).Unlock (partial-inline)
+         0     0%   100%     196200 55.14%  github.com/nyan233/sokv.(*bufferPool).pin
+         0     0%   100%     103445 29.07%  github.com/nyan233/sokv.(*bufferPool).unpin
+         0     0%   100%     299650 84.22%  github.com/nyan233/sokv.BenchmarkBufferPolicy.func1.1
+         0     0%   100%      83220 23.39%  internal/sync.(*Mutex).Lock (inline)
+         0     0%   100%      97180 27.31%  internal/sync.(*Mutex).Unlock (inline)
+         0     0%   100%      83220 23.39%  internal/sync.(*Mutex).lockSlow
+         0     0%   100%      97180 27.31%  internal/sync.(*Mutex).unlockSlow
+         0     0%   100%      83220 23.39%  internal/sync.runtime_SemacquireMutex
+         0     0%   100%      97180 27.31%  internal/sync.runtime_Semrelease
+         0     0%   100%      56130 15.78%  runtime.mcall
+         0     0%   100%      56125 15.77%  runtime.park_m
+         0     0%   100%      56075 15.76%  runtime.parkunlock_c
+         0     0%   100%      83220 23.39%  runtime.semacquire1

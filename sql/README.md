@@ -14,7 +14,7 @@ go get github.com/nyan233/sokv/sql
 
 ## 快速上手
 
-先按 [KV 示例](../README.md#快速上手) 打开 `*sokv.DB`，再将它交给 SQL 连接池：
+创建默认使用 CLOCK 的实例，打开文件 DB，再交给 SQL 连接池：
 
 ```go
 import (
@@ -25,7 +25,13 @@ import (
     sokvsql "github.com/nyan233/sokv/sql"
 )
 
-func example(kv *sokv.DB) error {
+func example() error {
+    instance, err := sokvsql.NewInstance(sokv.InstanceConfig{})
+    if err != nil { return err }
+    defer instance.Close()
+    kv, err := instance.Open(sokv.Config{RootDir: "data", Name: "example"})
+    if err != nil { return err }
+    defer kv.Close()
     db := sql.OpenDB(sokvsql.NewConnector(kv))
     defer db.Close() // 只关闭连接池，kv 由调用方关闭
 
@@ -57,7 +63,7 @@ func example(kv *sokv.DB) error {
 
 `AUTO_INCREMENT` 用于整数主键：INSERT 省略该列，或传 `NULL`、`DEFAULT`、`0` 时生成 ID；显式大值推进上限，小值不降低上限。删除行及重启不会重用已提交的计数值，事务回滚则同时回滚计数器。普通多行 INSERT 的 `LastInsertId()` 返回第一个生成 ID，没有生成 ID 返回 `(0, nil)`。[完整语义](../docs/sql-design.md#自增主键)
 
-底层 KV 可以由 `sokv.Open` 或自建的 `Instance.Open` 打开。同一实例下的文件 DB、SQL 连接和表共享缓存预算；SQL Connector 借用文件 DB，不拥有实例。先关闭 SQL 连接池，再关闭文件 DB 或整个实例，见[实例与文件数据库](../docs/kv-guide.md#实例与文件数据库)。
+底层 KV 可以由 `sokv.Open` 或自建的 `Instance.Open` 打开。同一实例下的文件 DB、SQL 连接和表共享缓存总预算；替换策略在 Instance 创建时确定。`sokvsql.NewInstance` 默认 CLOCK，`sokv.NewInstance` 默认 S3-FIFO，均尊重显式配置；SQL Connector 借用文件 DB，沿用实例策略，不拥有或修改实例。先关闭 SQL 连接池，再关闭文件 DB 或整个实例，见[实例与文件数据库](../docs/kv-guide.md#实例与文件数据库)。
 
 ## GORM
 

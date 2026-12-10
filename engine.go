@@ -51,8 +51,9 @@ type checkpoint struct {
 	Dirty         map[uint64]uint64
 	NextTx, Clock uint64
 	NextPage      uint64
-	FreePages     []uint64
-	Restart       *restartState `json:",omitempty"`
+	FreePages     []uint64            `json:",omitempty"` // legacy inline freelist
+	Freelist      *freelistCheckpoint `json:",omitempty"`
+	Restart       *restartState       `json:",omitempty"`
 }
 
 type DB struct {
@@ -140,7 +141,7 @@ func openDatabase(config Config, instance *Instance) (db *DB, err error) {
 		return nil, err
 	}
 	db = &DB{config: config, wal: w, walFiles: files, locks: newLockManager(), states: make(map[uint64]txState), stop: make(chan struct{}), stopped: make(chan struct{})}
-	db.pool = newBufferPool(data, w, config.BufferPoolPages, instance.cache)
+	db.pool = newBufferPool(data, w, config.BufferPoolPages, instance.bufferPoolManager)
 	db.tree = &blinkTree{treeStorage: &treeStorage{pool: db.pool}, compare: bytes.Compare}
 	if err = db.recover(); err == nil {
 		err = files.reclaimInactive()
@@ -298,14 +299,7 @@ func (db *DB) Checkpoint() error {
 	db.stateMu.Unlock()
 	c.Dirty = db.pool.dirtyTable()
 	c.NextPage = db.tree.next.Load()
-	db.tree.freeMu.Lock()
-	c.FreePages = slices.Clone(db.tree.free)
-	db.tree.freeMu.Unlock()
-	b, e := json.Marshal(c)
-	if e != nil {
-		return e
-	}
-	lsn, e := db.wal.add(logRecord{Kind: logCheckpoint, Data: b})
+	lsn, _, e := db.appendCheckpoint(c)
 	if e != nil {
 		return e
 	}
@@ -355,7 +349,7 @@ func (db *DB) Stats() Stats {
 	db.checkpointMu.RLock()
 	defer db.checkpointMu.RUnlock()
 	db.pool.mu.Lock()
-	s := Stats{CachedPages: len(db.pool.frames), BufferCapacity: db.pool.capacity, CacheHits: db.pool.hits + db.pool.readHits.Load(), CacheMisses: db.pool.misses, Evictions: db.pool.evictions}
+	s := Stats{CachedPages: len(db.pool.frames), BufferCapacity: db.pool.capacity, CacheHits: db.pool.hits + db.pool.readHits.Load() + db.pool.pinHits.Load(), CacheMisses: db.pool.misses, Evictions: db.pool.evictions}
 	s.DirtyPages, s.DemandFlushes, s.DirtyEvictionWaits = db.pool.dirtyCount.Load(), db.pool.demandFlushes.Load(), db.pool.dirtyWaits
 	db.pool.mu.Unlock()
 	db.wal.mu.Lock()
@@ -367,9 +361,7 @@ func (db *DB) Stats() Stats {
 	s.LogSyncs = db.wal.syncs
 	db.wal.mu.Unlock()
 	s.TreeSplits = db.tree.splitCount.Load()
-	db.tree.freeMu.Lock()
-	s.FreePages = len(db.tree.free)
-	db.tree.freeMu.Unlock()
+	s.FreePages = db.tree.pageFreelist.count()
 	return s
 }
 
@@ -386,11 +378,17 @@ func (db *DB) recover() error {
 	dirty := make(map[uint64]uint64)
 	start := 0
 	free := make(map[uint64]bool)
+	latestCheckpoint := -1
+	for i, r := range records {
+		if r.Kind == logCheckpoint {
+			latestCheckpoint = i
+		}
+	}
 	for i, r := range records {
 		if r.Kind == logSystem || r.Kind == logUpdate || r.Kind == logCLR {
 			next = max(next, r.Page+1)
 		}
-		if r.Kind == logCheckpoint {
+		if i == latestCheckpoint {
 			r, e = db.wal.record(r.LSN)
 			if e != nil {
 				return e
@@ -398,6 +396,10 @@ func (db *DB) recover() error {
 			var c checkpoint
 			if e = json.Unmarshal(r.Data, &c); e != nil {
 				return fmt.Errorf("%w: checkpoint", ErrCorrupt)
+			}
+			c.FreePages, e = db.wal.checkpointFreePages(c, r.LSN)
+			if e != nil {
+				return e
 			}
 			db.states = c.Transactions
 			db.nextTx = c.NextTx
@@ -545,7 +547,7 @@ func (db *DB) recover() error {
 		}
 		db.tree.root.Store(root)
 	}
-	db.tree.free = slices.Sorted(maps.Keys(free))
+	db.tree.free = slices.Collect(maps.Keys(free))
 	// Finish interrupted structural actions before admitting new transactions.
 	if e = db.tree.repairSplits(); e != nil {
 		return e

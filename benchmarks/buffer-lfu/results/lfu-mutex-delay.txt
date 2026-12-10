@@ -1,0 +1,22 @@
+File: lfu.test
+Type: delay
+Time: 2026-12-10 16:11:13 CST
+Showing nodes accounting for 3121.35us, 100% of 3121.35us total
+Dropped 1 node (cum <= 15.61us)
+Showing top 15 nodes out of 29
+      flat  flat%   sum%        cum   cum%
+ 2751.66us 88.16% 88.16%  2751.66us 88.16%  runtime.unlock (inline)
+  304.06us  9.74% 97.90%   304.06us  9.74%  runtime._LostContendedRuntimeLock
+   65.62us  2.10%   100%    65.62us  2.10%  sync.(*Mutex).Unlock (inline)
+         0     0%   100%   224.78us  7.20%  github.com/nyan233/sokv.(*bufferPolicySamples).add
+         0     0%   100%   224.78us  7.20%  github.com/nyan233/sokv.BenchmarkBufferPolicy.func1.1
+         0     0%   100%   159.16us  5.10%  internal/sync.(*Mutex).Lock (inline)
+         0     0%   100%   159.16us  5.10%  internal/sync.(*Mutex).lockSlow
+         0     0%   100%   159.16us  5.10%  internal/sync.runtime_SemacquireMutex
+         0     0%   100%   159.16us  5.10%  runtime.(*mcache).nextFree
+         0     0%   100%   159.16us  5.10%  runtime.acquireSudog
+         0     0%   100%   159.16us  5.10%  runtime.copystack
+         0     0%   100%     1080us 34.60%  runtime.findRunnable
+         0     0%   100%  2409.16us 77.18%  runtime.gopreempt_m
+         0     0%   100%  2409.16us 77.18%  runtime.goschedImpl
+         0     0%   100%   159.16us  5.10%  runtime.mallocgc

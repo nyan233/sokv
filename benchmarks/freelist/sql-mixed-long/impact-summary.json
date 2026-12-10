@@ -1,0 +1,342 @@
+[
+  {
+    "layer": "sql",
+    "case": "mixed",
+    "rounds": 5,
+    "metrics": {
+      "ops_s": {
+        "baseline_median": 22317.320406584644,
+        "current_median": 23281.381402854386,
+        "delta_pct": 4.3197883021175665,
+        "baseline_range": [
+          22172.139273439603,
+          23254.993378961564
+        ],
+        "current_range": [
+          21738.32394287491,
+          24110.68016633531
+        ],
+        "paired_delta_pct": [
+          5.4221424039075705,
+          -2.41404989610986,
+          3.6795830187071665,
+          4.3197883021175665,
+          1.7521459226716107
+        ],
+        "paired_range": [
+          -2.41404989610986,
+          5.4221424039075705
+        ]
+      },
+      "p50_ms": {
+        "baseline_median": 4.983375,
+        "current_median": 4.91425,
+        "delta_pct": -1.3871121478917336,
+        "baseline_range": [
+          4.932,
+          4.98675
+        ],
+        "current_range": [
+          4.867458,
+          5.010791
+        ],
+        "paired_delta_pct": [
+          -1.4538527096806475,
+          0.5232603394220936,
+          -1.3086374695863823,
+          -1.7556559269296335,
+          -0.20317555873277104
+        ],
+        "paired_range": [
+          -1.7556559269296335,
+          0.5232603394220936
+        ]
+      },
+      "p99_ms": {
+        "baseline_median": 10.686334,
+        "current_median": 10.083084,
+        "delta_pct": -5.6450603172238605,
+        "baseline_range": [
+          10.09075,
+          11.050625
+        ],
+        "current_range": [
+          10.052541,
+          11.383875
+        ],
+        "paired_delta_pct": [
+          -0.513874168415207,
+          -0.17877803707223583,
+          -0.37865371751356625,
+          -5.689125943471362,
+          3.015666534698269
+        ],
+        "paired_range": [
+          -5.689125943471362,
+          3.015666534698269
+        ]
+      },
+      "checkpoint_ms": {
+        "baseline_median": 0,
+        "current_median": 0,
+        "delta_pct": null,
+        "baseline_range": [
+          0,
+          0
+        ],
+        "current_range": [
+          0,
+          0
+        ],
+        "paired_delta_pct": [],
+        "paired_range": null
+      },
+      "checkpoint_total_ms": {
+        "baseline_median": 0,
+        "current_median": 0,
+        "delta_pct": null,
+        "baseline_range": [
+          0,
+          0
+        ],
+        "current_range": [
+          0,
+          0
+        ],
+        "paired_delta_pct": [],
+        "paired_range": null
+      },
+      "vacuum_ms": {
+        "baseline_median": 0,
+        "current_median": 0,
+        "delta_pct": null,
+        "baseline_range": [
+          0,
+          0
+        ],
+        "current_range": [
+          0,
+          0
+        ],
+        "paired_delta_pct": [],
+        "paired_range": null
+      },
+      "open_ms": {
+        "baseline_median": 310.119916,
+        "current_median": 279.923125,
+        "delta_pct": -9.737133747966054,
+        "baseline_range": [
+          303.363792,
+          318.679792
+        ],
+        "current_range": [
+          277.383375,
+          304.7405
+        ],
+        "paired_delta_pct": [
+          -7.783943774015045,
+          -12.162042877403845,
+          -9.737133747966054,
+          -7.6350735699694745,
+          -4.374074651084248
+        ],
+        "paired_range": [
+          -12.162042877403845,
+          -4.374074651084248
+        ]
+      },
+      "close_ms": {
+        "baseline_median": 1204.971583,
+        "current_median": 1222.643041,
+        "delta_pct": 1.4665456222630269,
+        "baseline_range": [
+          1187.733792,
+          1432.198667
+        ],
+        "current_range": [
+          1184.412875,
+          1384.393208
+        ],
+        "paired_delta_pct": [
+          -0.6952376403054128,
+          7.1939134489153345,
+          -0.8859864690741737,
+          -2.511785368827102,
+          -3.337906960920245
+        ],
+        "paired_range": [
+          -3.337906960920245,
+          7.1939134489153345
+        ]
+      },
+      "reopen_ms": {
+        "baseline_median": 297.129459,
+        "current_median": 277.256334,
+        "delta_pct": -6.6883724915340785,
+        "baseline_range": [
+          290.013292,
+          307.9725
+        ],
+        "current_range": [
+          271.060125,
+          287.961958
+        ],
+        "paired_delta_pct": [
+          -7.76386916166345,
+          -6.442182977765077,
+          -6.535275286623743,
+          -6.6883724915340785,
+          -6.4975093555431185
+        ],
+        "paired_range": [
+          -7.76386916166345,
+          -6.442182977765077
+        ]
+      },
+      "gc_count": {
+        "baseline_median": 33,
+        "current_median": 33,
+        "delta_pct": 0.0,
+        "baseline_range": [
+          32,
+          33
+        ],
+        "current_range": [
+          33,
+          33
+        ],
+        "paired_delta_pct": [
+          0.0,
+          0.0,
+          3.125,
+          0.0,
+          0.0
+        ],
+        "paired_range": [
+          0.0,
+          3.125
+        ]
+      },
+      "gc_pause_ms": {
+        "baseline_median": 3.876874,
+        "current_median": 3.808581,
+        "delta_pct": -1.7615480926127525,
+        "baseline_range": [
+          3.61117,
+          4.248456
+        ],
+        "current_range": [
+          3.154835,
+          3.954621
+        ],
+        "paired_delta_pct": [
+          -15.632971663764705,
+          -6.013131476651957,
+          2.00540435412655,
+          -17.570877514089823,
+          8.381383318979708
+        ],
+        "paired_range": [
+          -17.570877514089823,
+          8.381383318979708
+        ]
+      },
+      "wal_size_change_bytes": {
+        "baseline_median": 66486272,
+        "current_median": 66351104,
+        "delta_pct": -0.2033021192705764,
+        "baseline_range": [
+          66265088,
+          66678784
+        ],
+        "current_range": [
+          66031616,
+          66510848
+        ],
+        "paired_delta_pct": [
+          -0.37619488128276535,
+          0.036964021685559345,
+          -0.3523303251328991,
+          -0.1598917655740717,
+          -0.4914306775600452
+        ],
+        "paired_range": [
+          -0.4914306775600452,
+          0.036964021685559345
+        ]
+      },
+      "retained_wal_bytes": {
+        "baseline_median": 67182592,
+        "current_median": 66785280,
+        "delta_pct": -0.5913912937446697,
+        "baseline_range": [
+          66961408,
+          67375104
+        ],
+        "current_range": [
+          66465792,
+          66945024
+        ],
+        "paired_delta_pct": [
+          -0.7628928898382625,
+          -0.3536154127545377,
+          -0.7401517005138247,
+          -0.5477451159393798,
+          -0.8754331570308249
+        ],
+        "paired_range": [
+          -0.8754331570308249,
+          -0.3536154127545377
+        ]
+      },
+      "log_syncs": {
+        "baseline_median": 2597,
+        "current_median": 2577,
+        "delta_pct": -0.7701193685021201,
+        "baseline_range": [
+          2542,
+          2644
+        ],
+        "current_range": [
+          2486,
+          2617
+        ],
+        "paired_delta_pct": [
+          -2.103622906116087,
+          0.770119368502109,
+          -2.202989771833197,
+          -0.30674846625766694,
+          -2.5340393343419088
+        ],
+        "paired_range": [
+          -2.5340393343419088,
+          0.770119368502109
+        ]
+      },
+      "allocated_pages": {
+        "baseline_median": 4119,
+        "current_median": 4119,
+        "delta_pct": 0.0,
+        "baseline_range": [
+          4119,
+          4119
+        ],
+        "current_range": [
+          4119,
+          4119
+        ],
+        "paired_delta_pct": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "paired_range": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  }
+]

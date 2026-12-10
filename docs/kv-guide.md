@@ -31,9 +31,29 @@ func main() {
 }
 ```
 
-`Get` 返回 `(value, found, error)`，`Delete` 返回删除前的值。`Scan(start, end)` 返回 `[start, end)` 的 Begin 快照加自身修改，`nil` 的 end 表示无上限。键按编码后的字节序排列，不支持自定义比较器。`Scan` 收集完整结果；`ScanPage` 和 `ScanPageReverse` 可以按批次正向或倒序读取，[用法和延续边界](buckets.md#分页扫描)。
+`Get` 返回 `(value, found, error)`，`Delete` 返回删除前的值。`Scan(start, end)` 返回 `[start, end)` 的 Begin 快照加自身修改，`nil` 的 end 表示无上限。键和值统一为 `[]byte`，键按字节字典序排列，不支持自定义比较器。`Scan` 收集完整结果；`ScanPage` 和 `ScanPageReverse` 可以按批次正向或倒序读取，[用法和延续边界](buckets.md#分页扫描)。
 
-泛型入口 `NewBTreeDisk[K,V](config, keyCodec, valueCodec)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 在 `api.go` 中封装当前 B-link/MVCC 引擎，可参考[泛型示例](../example/quick_start.go)。`DB.Begin(ctx, readOnly)` 和泛型 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。`Uint64Codec` 的大端编码保持数值顺序；JSON 编码不保证任意类型的语义排序。
+回调入口 `NewBTreeDisk(config)` 和 `BeginWriteTx` / `BeginOnlyReadTx` 在 `api.go` 中封装当前 B-link/MVCC 引擎，使用非泛型 `*sokv.Tx`，可参考[回调事务示例](../example/quick_start.go)。`DB.Begin(ctx, readOnly)` 和回调入口的 `CreateTx` / `BeginTx` 统一使用 Begin 快照，不再提供 `Isolation` 选项。
+
+## 字节 API 与调用方编码
+
+```go
+tree := sokv.NewBTreeDisk(sokv.Config{RootDir: "data", Name: "example"})
+if err := tree.Init(); err != nil { panic(err) }
+defer tree.Close()
+
+err := tree.BeginWriteTx(func(tx *sokv.Tx) error {
+    _, err := tx.Put([]byte("hello"), []byte("world"))
+    return err
+})
+if err != nil { panic(err) }
+```
+
+`Get/GetForUpdate/Del` 返回 `([]byte, bool, error)`，`Put` 接收两个 `[]byte`，`Range` 接收 `func(key, value []byte) bool`，`MinKey/MaxKey` 返回 `[]byte`。空 value 可以存储；空 key 不合法。写入会复制调用方数据，读取结果由调用方持有，修改返回的字节不会修改数据库。
+
+业务对象由调用方编码。需要无符号整数键保持数值顺序时，可使用标准库 `binary.BigEndian.AppendUint64(nil, id)`；字符串可用 `[]byte(text)`；复杂值可由应用选择 JSON、Protobuf 或其他格式。
+
+**API 迁移：**`BTreeDisk`、`Tx` 不再有类型参数；构造函数移除 key/value codec 参数，根包的 `Codec`、`BytesCodec`、`Uint64Codec`、`JsonTypeCodec` 已移除。旧调用方需要显式传入字节。磁盘格式没有改变，已有键值也不会自动重编码：以前以大端整数键或 JSON value 写入的数据，仍应由应用按原有格式处理。
 
 ## 同文件多 Bucket
 
@@ -69,6 +89,7 @@ defer events.Close()
 | 配置 | 含义 |
 | --- | --- |
 | `InstanceConfig.BufferPoolPages` | 实例总页数，0 为 16,384，最小 16；可以配置更大的服务器预算 |
+| `InstanceConfig.BufferPoolPolicy` | 空值为 `BufferS3FIFO`；另支持 `BufferCLOCK`，[实现与选择依据](buffer-policy-implementation.md) |
 | `Config.BufferPoolPages` | 可选的单文件使用上限，0 允许使用整个实例预算；非零必须在 16～实例总页数之间，不预留容量 |
 | `InstanceConfig.IOWorkers` | 整个实例的原生 I/O worker 数；0 使用 `runtime.NumCPU()`，也可手动指定 |
 | `InstanceConfig.QueueDepth` | 每 worker 的请求深度，0 为 256，显式范围 1～1024；macOS 原生窗口最多 16 |
@@ -77,9 +98,9 @@ defer events.Close()
 
 `IOWorkers` 和 `QueueDepth` 已从文件 `Config` 移到 `InstanceConfig`，原有设置需要迁移到创建实例的位置。这些配置作用于实例下所有数据库的数据文件、两个 WAL bank 和控制文件，打开更多数据库不会另建一组 worker。WAL 编码和 group commit 协调器仍按数据库独立。
 
-`Instance.Stats()` 返回总容量、驻留页数、脏页数、已打开文件数、最终 `IOWorkers` / `QueueDepth` 配置，以及当前挂载文件的命中、缺页和淘汰统计。I/O 配置不表示实际设备队列深度；原生资源在首次打开文件时才初始化。`DB.Stats()` 继续观察单文件；其中 `BufferCapacity` 是该文件允许使用的上限。实例计数器汇总当前挂载文件，关闭文件后不保留其累计计数。
+`Instance.Stats()` 返回总容量、`BufferPoolPolicy`、驻留页数、脏页数、已打开文件数、最终 `IOWorkers` / `QueueDepth` 配置，以及当前挂载文件的命中、缺页和淘汰统计。I/O 配置不表示实际设备队列深度；原生资源在首次打开文件时才初始化。`DB.Stats()` 继续观察单文件；其中 `BufferCapacity` 是该文件允许使用的上限。实例计数器汇总当前挂载文件，关闭文件后不保留其累计计数。
 
-共享资源包括缓存预算、CLOCK 淘汰、跨文件刷脏压力调度、原生 I/O worker/队列和统计。每个文件的句柄与持久化屏障保持独立；每个数据库的 WAL、事务/锁、恢复状态和刷脏执行器仍独立。事务只能操作其所属文件 DB。SQL 连接和表通过所用的文件 DB 参与实例缓存。泛型入口可使用 `NewBTreeDiskWithInstance(instance, config, keyCodec, valueCodec)`，原来的 `NewBTreeDisk` 使用默认实例。
+共享资源包括缓存总预算、跨文件刷脏压力调度、原生 I/O worker/队列和统计。所有文件和 Bucket 共用实例的 Buffer Pool Manager 管理锁与替换策略；KV 的 `NewInstance` 默认 S3-FIFO，SQL 的 `NewInstance` 默认 CLOCK。已有 DB 接入 SQL 时沿用所属实例策略。每个文件的句柄与持久化屏障保持独立；每个数据库的 WAL、事务/锁、恢复状态和刷脏执行器仍独立。事务只能操作其所属文件 DB。SQL 连接和表通过所用的文件 DB 参与实例缓存。回调入口可使用 `NewBTreeDiskWithInstance(instance, config)`，`NewBTreeDisk(config)` 使用默认实例。
 
 `DB.Close()` 只关闭该文件并归还缓存容量；`Instance.Close()` 拒绝新文件和新事务，等待已有事务结束，再关闭全部文件。先关闭 SQL 连接池，并提交或关闭全部事务。`DefaultInstance().Close()` 永久关闭进程默认实例，独立生命周期应使用 `NewInstance`。
 
@@ -119,7 +140,7 @@ return tx.Commit()
 
 两种策略共用键锁管理器：旧事务可以等待年轻事务释放锁，年轻事务遇到旧持有者返回 `ErrConflict`，避免多键死锁。Context 可以取消等待。悲观模式也不保证总能成功：快照过旧或锁冲突仍需结束当前事务。
 
-`Commit` 返回冲突时已回滚并关闭事务；在 `Put/Delete/GetForUpdate` 提前返回冲突后，应调用 `Close/Rollback` 释放已持有的资源，也可调用 `Commit` 完成失败清理。是否开始新事务由调用者决定，库不会自动重试业务回调，也无法撤销用户代码的外部副作用。泛型入口使用 `TxOption{IsWriteTx: true, Concurrency: sokv.Optimistic}`，并提供同名 `GetForUpdate` 方法。
+`Commit` 返回冲突时已回滚并关闭事务；在 `Put/Delete/GetForUpdate` 提前返回冲突后，应调用 `Close/Rollback` 释放已持有的资源，也可调用 `Commit` 完成失败清理。是否开始新事务由调用者决定，库不会自动重试业务回调，也无法撤销用户代码的外部副作用。回调入口使用 `TxOption{IsWriteTx: true, Concurrency: sokv.Optimistic}`，并提供同名 `GetForUpdate` 方法。
 
 乐观模式复制并暂存每个键的最终写入，重复修改会合并，普通 KV 准备期间不追加事务 WAL；创建 Bucket 可以提前写入只 redo 的树结构页，目录条目仍在提交阶段发布。提交时先锁定并验证全部依赖，再接入原有 ARIES 写入路径；应用期间仍可 checkpoint，失败后由 ARIES 撤销已经应用的部分。事务键锁会覆盖应用写入与持久化的整个阶段，大事务提交仍可能长时间持锁。验证和加锁工作随受保护键与写入键数量增长，不能把一次 `Commit` 调用视作常数开销。
 
@@ -127,7 +148,7 @@ return tx.Commit()
 - `Commit` 的持久化屏障失败会返回 `ErrCommitUnknown`；数据库进入故障状态，需重开恢复后核对结果，不能盲目重试具有外部副作用的业务。
 - `DB.Close` 阻止新事务并等待已有事务结束。调用方必须提交或关闭全部事务。
 - `DB.Checkpoint()` 记录事务表、脏页表和当前空闲页，不强制数据页落盘。
-- `DB.Vacuum()` / 泛型入口的 `Vacuum()` 执行版本与 WAL 回收，并返回 `VacuumStats`。它逐键尝试回收，不等待事务键锁，也不会等待旧读事务关闭；旧读者仍需要的页面延迟复用。checkpoint 捕获和最终 WAL 切换仍有短写屏障，已有读事务不获取这个屏障。
+- `DB.Vacuum()` / 回调入口的 `Vacuum()` 执行版本与 WAL 回收，并返回 `VacuumStats`。它逐键尝试回收，不等待事务键锁，也不会等待旧读事务关闭；旧读者仍需要的页面延迟复用。checkpoint 捕获和最终 WAL 切换仍有短写屏障，已有读事务不获取这个屏障。
 - 自动回收默认每分钟执行，当前 WAL 达到 64 MiB 时也会触发检查。`Config.VacuumInterval` 可调整周期，设为负数禁用自动回收；`Config.MaxWALBytes` 可调整阈值。阈值是触发条件，活跃写事务可能使 WAL 超过它。
 - `DB.Stats()` 包含 `FreePages`、`WALBytes`、`WALGeneration`、`FirstLSN` 和 `LastLSN`；`LogRecords` 是当前保留的日志条数；`DirtyPages`、`DemandFlushes`、`DirtyEvictionWaits` 可观察清洁页储备和刷脏压力。后两项分别计刷脏唤醒执行次数、缺页等待事件，均不是物理 Sync 次数。
 
