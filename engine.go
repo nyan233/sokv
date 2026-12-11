@@ -353,7 +353,7 @@ func (db *DB) Stats() Stats {
 	s.DirtyPages, s.DemandFlushes, s.DirtyEvictionWaits = db.pool.dirtyCount.Load(), db.pool.demandFlushes.Load(), db.pool.dirtyWaits
 	db.pool.mu.Unlock()
 	db.wal.mu.Lock()
-	s.LogRecords = uint64(len(db.wal.records))
+	s.LogRecords = uint64(db.wal.index.length)
 	s.FirstLSN, s.LastLSN = db.wal.base, db.wal.last
 	s.WALBytes = db.wal.nextOffset
 	s.WALGeneration = db.walFiles.anchor.Generation

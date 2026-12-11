@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
-	"slices"
 	"sync"
 	"time"
 
@@ -137,8 +136,7 @@ type wal struct {
 	mu            sync.Mutex
 	base          uint64
 	file          *directio.File
-	records       []logRecord
-	locations     []logLocation
+	index         logIndex
 	unflushed     map[uint64][]byte
 	nextOffset    int64
 	pending       []*logBlock
@@ -227,8 +225,7 @@ func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, err
 			if r.LSN != w.last+1 {
 				return nil, fmt.Errorf("%w: WAL sequence", ErrCorrupt)
 			}
-			w.records = append(w.records, logMetadata(r))
-			w.locations = append(w.locations, logLocation{offset: w.offset, length: int(binary.LittleEndian.Uint32(b[positions[i]+12:])), within: positions[i]})
+			w.index.append(r, logLocation{offset: w.offset, length: int(binary.LittleEndian.Uint32(b[positions[i]+12:])), within: positions[i]})
 			w.last = r.LSN
 		}
 		w.offset += int64(length)
@@ -361,8 +358,7 @@ func (w *wal) publishLocked(r logRecord, b []byte) {
 		block = &logBlock{offset: w.nextOffset, first: r.LSN}
 		w.pending = append(w.pending, block)
 	}
-	w.records = append(w.records, logMetadata(r))
-	w.locations = append(w.locations, logLocation{offset: block.offset, length: len(b), within: logBlockHeaderSize + len(block.data)})
+	w.index.append(r, logLocation{offset: block.offset, length: len(b), within: logBlockHeaderSize + len(block.data)})
 	block.data = append(block.data, b...)
 	block.count++
 	w.nextOffset += int64(block.size())
@@ -434,7 +430,7 @@ func (w *wal) record(lsn uint64) (logRecord, error) {
 		w.mu.Unlock()
 		return logRecord{}, fmt.Errorf("%w: log lookup %d outside [%d,%d]", ErrCorrupt, lsn, base, last)
 	}
-	loc := w.locations[lsn-w.base]
+	loc := w.index.at(int(lsn - w.base)).location
 	w.mu.Unlock()
 	start := loc.within / directio.Alignment * directio.Alignment
 	skip := loc.within - start
@@ -451,7 +447,7 @@ func (w *wal) record(lsn uint64) (logRecord, error) {
 func (w *wal) metadata() []logRecord {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return slices.Clone(w.records)
+	return w.index.metadata()
 }
 
 func (w *wal) run() {

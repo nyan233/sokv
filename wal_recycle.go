@@ -3,7 +3,6 @@ package sokv
 import (
 	"fmt"
 	"io"
-	"slices"
 
 	"github.com/nyan233/sokv/internal/directio"
 )
@@ -30,21 +29,21 @@ func (db *DB) rotateWAL(keep uint64, hook func(string), shutdown bool) error {
 		return fmt.Errorf("%w: retain %d outside [%d,%d]", ErrCorrupt, keep, base, durable)
 	}
 	cut := int(keep - w.base)
-	from := w.locations[cut].offset
+	from := w.index.at(cut).location.offset
 	// Retain the complete block containing keep; records sharing an aligned
 	// block cannot be independently copied or discarded.
-	for cut > 0 && w.locations[cut-1].offset == from {
+	for cut > 0 && w.index.at(cut-1).location.offset == from {
 		cut--
 	}
-	keep = w.records[cut].LSN
+	keep = w.index.at(cut).record.LSN
 	if keep == w.base {
 		w.mu.Unlock()
 		return nil
 	}
 	checkpointLSN := uint64(0)
-	for i := len(w.records) - 1; i >= 0; i-- {
-		if w.records[i].Kind == logCheckpoint {
-			checkpointLSN = w.records[i].LSN
+	for i := w.index.length - 1; i >= 0; i-- {
+		if r := w.index.at(i).record; r.Kind == logCheckpoint {
+			checkpointLSN = r.LSN
 			break
 		}
 	}
@@ -132,11 +131,7 @@ func (db *DB) rotateWAL(keep uint64, hook func(string), shutdown bool) error {
 				return err
 			}
 			hook("published")
-			w.records = slices.Clone(w.records[cut:])
-			w.locations = slices.Clone(w.locations[cut:])
-			for i := range w.locations {
-				w.locations[i].offset += walBankHeaderSize - from
-			}
+			w.index.retain(cut, walBankHeaderSize-from)
 			w.base, w.file = keep, dest
 			w.offset, w.nextOffset = walBankHeaderSize+copied, walBankHeaderSize+copied
 			return nil
