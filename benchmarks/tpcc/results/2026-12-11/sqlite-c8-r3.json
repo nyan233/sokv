@@ -1,0 +1,172 @@
+{
+  "backend": "sqlite",
+  "clients": 8,
+  "command": "run",
+  "command_seconds": 70.431351125,
+  "committed_new_orders_per_minute": 5380.936982394532,
+  "elapsed_seconds": 60.167959792,
+  "engine_stats_before_close": {
+    "reader_pool": {
+      "MaxOpenConnections": 8,
+      "OpenConnections": 1,
+      "InUse": 0,
+      "Idle": 1,
+      "WaitCount": 0,
+      "WaitDuration": 0,
+      "MaxIdleClosed": 0,
+      "MaxIdleTimeClosed": 0,
+      "MaxLifetimeClosed": 0
+    },
+    "writer_pool": {
+      "MaxOpenConnections": 8,
+      "OpenConnections": 8,
+      "InUse": 0,
+      "Idle": 8,
+      "WaitCount": 0,
+      "WaitDuration": 0,
+      "MaxIdleClosed": 0,
+      "MaxIdleTimeClosed": 0,
+      "MaxLifetimeClosed": 0
+    }
+  },
+  "file_bytes_after_close": {
+    ".sqlite": 84688896
+  },
+  "metrics": {
+    "delivery": {
+      "attempts": 493,
+      "commits": 492,
+      "conflicts": 1,
+      "delivered_orders": 4920,
+      "expected_aborts": 0,
+      "p50_ms": 6.148542,
+      "p95_ms": 40.662333,
+      "p99_ms": 889.27325,
+      "requests": 492,
+      "retries": 1,
+      "unexpected_errors": 0
+    },
+    "new_order": {
+      "attempts": 5457,
+      "commits": 5396,
+      "conflicts": 5,
+      "delivered_orders": 0,
+      "expected_aborts": 56,
+      "p50_ms": 5.010292,
+      "p95_ms": 31.147666,
+      "p99_ms": 1074.651375,
+      "requests": 5452,
+      "retries": 5,
+      "unexpected_errors": 0
+    },
+    "order_status": {
+      "attempts": 461,
+      "commits": 461,
+      "conflicts": 0,
+      "delivered_orders": 0,
+      "expected_aborts": 0,
+      "p50_ms": 0.249,
+      "p95_ms": 0.400291,
+      "p99_ms": 0.61,
+      "requests": 461,
+      "retries": 0,
+      "unexpected_errors": 0
+    },
+    "payment": {
+      "attempts": 5279,
+      "commits": 5274,
+      "conflicts": 5,
+      "delivered_orders": 0,
+      "expected_aborts": 0,
+      "p50_ms": 4.023125,
+      "p95_ms": 26.964333,
+      "p99_ms": 1386.024958,
+      "requests": 5274,
+      "retries": 5,
+      "unexpected_errors": 0
+    },
+    "stock_level": {
+      "attempts": 457,
+      "commits": 457,
+      "conflicts": 0,
+      "delivered_orders": 0,
+      "expected_aborts": 0,
+      "p50_ms": 2.814375,
+      "p95_ms": 4.040833,
+      "p99_ms": 7.585916,
+      "requests": 457,
+      "retries": 0,
+      "unexpected_errors": 0
+    }
+  },
+  "scale": {
+    "warehouses": 1,
+    "items": 100000,
+    "districts": 10,
+    "customers": 3000,
+    "pending_orders": 900
+  },
+  "seed": 1,
+  "settings": {
+    "batch": 256,
+    "cache_pages": 16384,
+    "duration_seconds": 60,
+    "engine": {
+      "backend": "sqlite",
+      "busy_timeout_ms": 5000,
+      "cache_budget_bytes": 134217728,
+      "cache_budget_scope": "sum of private connection cache_size upper bounds; OS page cache is additional",
+      "cache_size": -8192,
+      "checkpoint_fullfsync": 1,
+      "driver": "mattn/go-sqlite3 v1.14.53 (bundled C SQLite)",
+      "encryption": false,
+      "fullfsync": 1,
+      "journal_mode": "wal",
+      "mmap_size": 0,
+      "page_bytes": 8192,
+      "page_size": 8192,
+      "read_begin": "DEFERRED + query_only",
+      "reader_connections": 8,
+      "sqlite_version": "3.54.1",
+      "synchronous": 2,
+      "wal_autocheckpoint": 1000,
+      "write_begin": "IMMEDIATE",
+      "writer_connections": 8
+    },
+    "engine_maintenance": "defaults",
+    "gomaxprocs": 8,
+    "io_workers": 0,
+    "max_retries": 1000,
+    "operations_per_client": 0,
+    "queue_depth": 256,
+    "run_id": 3
+  },
+  "totals": {
+    "attempts": 12147,
+    "commits": 12080,
+    "conflicts": 11,
+    "delivered_orders": 4920,
+    "expected_aborts": 56,
+    "p50_ms": 4.93825,
+    "p95_ms": 27.994958,
+    "p99_ms": 1082.864667,
+    "requests": 12136,
+    "retries": 11,
+    "unexpected_errors": 0
+  },
+  "warmup_elapsed_seconds": 10.242038042,
+  "warmup_seconds": 10,
+  "warmup_totals": {
+    "attempts": 2070,
+    "commits": 2059,
+    "conflicts": 1,
+    "delivered_orders": 780,
+    "expected_aborts": 10,
+    "p50_ms": 4.937167,
+    "p95_ms": 20.906375,
+    "p99_ms": 1081.77325,
+    "requests": 2069,
+    "retries": 1,
+    "unexpected_errors": 0
+  }
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "backend": "sokv",
+    "clients": 1,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 176.31157738303057,
+      "min": 159.6055938051486,
+      "max": 178.69194607999586
+    },
+    "committed_new_orders_per_minute": {
+      "median": 4710.8640195753305,
+      "min": 4275.703367092923,
+      "max": 4818.78281006995
+    },
+    "p50_ms": {
+      "median": 5.050167,
+      "min": 5.031667,
+      "max": 5.895
+    },
+    "p95_ms": {
+      "median": 9.94275,
+      "min": 9.700791,
+      "max": 11.006542
+    },
+    "p99_ms": {
+      "median": 19.004667,
+      "min": 16.89925,
+      "max": 19.212791
+    },
+    "retries": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "closed_file_bytes": {
+      "median": 183865344,
+      "min": 182886400,
+      "max": 183898112
+    }
+  },
+  {
+    "backend": "sqlite",
+    "clients": 1,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 236.41332716293115,
+      "min": 211.72221541870172,
+      "max": 241.4265609843243
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6372.909978185522,
+      "min": 5650.703271399952,
+      "max": 6500.817643072314
+    },
+    "p50_ms": {
+      "median": 3.982792,
+      "min": 3.976167,
+      "max": 4.17375
+    },
+    "p95_ms": {
+      "median": 6.977208,
+      "min": 6.019084,
+      "max": 7.876208
+    },
+    "p99_ms": {
+      "median": 21.041583,
+      "min": 20.008791,
+      "max": 21.924625
+    },
+    "retries": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "closed_file_bytes": {
+      "median": 85606400,
+      "min": 85041152,
+      "max": 85827584
+    }
+  },
+  {
+    "backend": "sokv",
+    "clients": 4,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 236.2589987512404,
+      "min": 201.81644644243858,
+      "max": 236.91693274396155
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6334.5402742515735,
+      "min": 5347.34455699734,
+      "max": 6396.6336826113165
+    },
+    "p50_ms": {
+      "median": 8.92175,
+      "min": 8.849375,
+      "max": 9.718833
+    },
+    "p95_ms": {
+      "median": 51.958625,
+      "min": 50.8745,
+      "max": 70.521916
+    },
+    "p99_ms": {
+      "median": 197.990875,
+      "min": 197.911667,
+      "max": 222.191542
+    },
+    "retries": {
+      "median": 13387,
+      "min": 12205,
+      "max": 13891
+    },
+    "closed_file_bytes": {
+      "median": 193101824,
+      "min": 189026304,
+      "max": 193515520
+    }
+  },
+  {
+    "backend": "sqlite",
+    "clients": 4,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 224.8010504582788,
+      "min": 200.29022171590364,
+      "max": 236.26676203241516
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6047.474248788856,
+      "min": 5341.849026757603,
+      "max": 6391.14163107207
+    },
+    "p50_ms": {
+      "median": 4.051,
+      "min": 3.997625,
+      "max": 4.146083
+    },
+    "p95_ms": {
+      "median": 13.993167,
+      "min": 13.81925,
+      "max": 26.012125
+    },
+    "p99_ms": {
+      "median": 257.948958,
+      "min": 255.858792,
+      "max": 356.968291
+    },
+    "retries": {
+      "median": 0,
+      "min": 0,
+      "max": 1
+    },
+    "closed_file_bytes": {
+      "median": 85286912,
+      "min": 84393984,
+      "max": 85524480
+    }
+  },
+  {
+    "backend": "sokv",
+    "clients": 8,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 231.91813754506276,
+      "min": 230.3344551608867,
+      "max": 241.365559775865
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6170.3146519045395,
+      "min": 6135.220827026333,
+      "max": 6448.954839197628
+    },
+    "p50_ms": {
+      "median": 8.883875,
+      "min": 8.820541,
+      "max": 8.933875
+    },
+    "p95_ms": {
+      "median": 100.977917,
+      "min": 73.970208,
+      "max": 110.16575
+    },
+    "p99_ms": {
+      "median": 659.938875,
+      "min": 659.454792,
+      "max": 738.977084
+    },
+    "retries": {
+      "median": 32130,
+      "min": 31813,
+      "max": 32710
+    },
+    "closed_file_bytes": {
+      "median": 192339968,
+      "min": 189906944,
+      "max": 193536000
+    }
+  },
+  {
+    "backend": "sqlite",
+    "clients": 8,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 204.9679905799597,
+      "min": 200.77130821388047,
+      "max": 231.93999241194695
+    },
+    "committed_new_orders_per_minute": {
+      "median": 5494.250890094604,
+      "min": 5380.936982394532,
+      "max": 6109.10406825509
+    },
+    "p50_ms": {
+      "median": 4.934375,
+      "min": 4.013583,
+      "max": 4.93825
+    },
+    "p95_ms": {
+      "median": 27.994958,
+      "min": 23.935292,
+      "max": 28.829959
+    },
+    "p99_ms": {
+      "median": 1179.07075,
+      "min": 1082.864667,
+      "max": 1194.846209
+    },
+    "retries": {
+      "median": 2,
+      "min": 1,
+      "max": 11
+    },
+    "closed_file_bytes": {
+      "median": 84787200,
+      "min": 84688896,
+      "max": 85475328
+    }
+  }
+]
