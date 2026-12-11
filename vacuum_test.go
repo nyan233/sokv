@@ -100,9 +100,13 @@ func TestVacuumRetainsActiveUndoAndCommittedPredecessor(t *testing.T) {
 	must(t, tx.Commit())
 	reader := beginTest(t, db, true)
 	writer := beginTest(t, db, false)
-	begin := writer.last
 	for i := range 5 {
 		putTest(t, writer, []byte("key"), []byte(fmt.Sprint(i)))
+	}
+	// BEGIN is now emitted by the first materialized update, not Begin().
+	begin := db.status(writer.id).First
+	if begin == 0 {
+		t.Fatal("materialized writer has no undo-chain start")
 	}
 	_, _, e := writer.Delete([]byte("key"))
 	must(t, e)

@@ -354,7 +354,7 @@ func (db *DB) vacuumCheckpoint() (uint64, error) {
 		}
 		if s.Last == 0 {
 			continue
-		} // Read-only or still-private optimistic transaction: no undo chain.
+		} // No shared version materialized: there is no undo chain to retain.
 		if s.First == 0 || s.First > s.Last {
 			return 0, ErrCorrupt
 		}

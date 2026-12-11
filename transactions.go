@@ -313,6 +313,9 @@ func (tx *Transaction) apply(tree *blinkTree, key []byte, write pendingWrite, ch
 	if write.deleted && old.kind == entryMissing {
 		return old, nil
 	}
+	if err := tx.startLog(); err != nil {
+		return treeEntry{}, err
+	}
 	next, err := tree.writeVersion(tx.id, head, write.value, write.kind, write.deleted)
 	if err != nil {
 		return treeEntry{}, tx.fail(err)
@@ -391,6 +394,24 @@ func (tx *Transaction) scanValues(bucket *Bucket, start, end []byte, kind entryK
 	}
 	return tx.overlay(tree.meta, out, start, end, kind), nil
 }
+
+// startLog is called with tx.mu and the operation checkpoint barrier held,
+// after validation and before writing any version carrying this transaction ID.
+// Publishing First under the same barrier prevents WAL recycling from losing
+// the beginning of the undo chain. Unmodified transactions need no such chain.
+func (tx *Transaction) startLog() error {
+	if tx.last != 0 {
+		return nil
+	}
+	lsn, err := tx.db.wal.add(logRecord{Kind: logBegin, Tx: tx.id})
+	if err != nil {
+		return tx.fail(err)
+	}
+	tx.last = lsn
+	tx.db.setLast(tx.id, lsn)
+	return nil
+}
+
 func (tx *Transaction) Commit() error {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -408,10 +429,10 @@ func (tx *Transaction) Commit() error {
 		if err := tx.prepareOptimistic(); err != nil {
 			return errors.Join(err, tx.rollback())
 		}
-		if tx.last == 0 {
-			tx.finish("committed", 0)
-			return nil
-		}
+	}
+	if tx.last == 0 {
+		tx.finish("committed", 0)
+		return nil
 	}
 	tx.db.checkpointMu.RLock()
 	if e := tx.check(); e != nil {

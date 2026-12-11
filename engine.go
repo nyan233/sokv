@@ -276,17 +276,8 @@ func (db *DB) BeginWithOptions(ctx context.Context, options TransactionOptions) 
 	db.readers[epoch] = snapshot
 	db.stateMu.Unlock()
 	tx := &Transaction{db: db, id: id, ctx: ctx, readOnly: readOnly, snapshot: snapshot, epoch: epoch, concurrency: options.Concurrency}
-	if !readOnly && options.Concurrency == Pessimistic {
-		lsn, e := db.wal.add(logRecord{Kind: logBegin, Tx: id})
-		if e != nil {
-			db.leaveRead(epoch)
-			db.active.Done()
-			db.poison(e)
-			return nil, e
-		}
-		tx.last = lsn
-		db.setLast(id, lsn)
-	}
+	// Snapshot and lock ordering start now; the undo chain starts only when a
+	// validated operation is about to materialize its first shared version.
 	return tx, nil
 }
 

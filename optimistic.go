@@ -86,9 +86,6 @@ func (tx *Transaction) prepareOptimistic() error {
 	if len(tx.pending) == 0 {
 		return tx.check()
 	}
-	if err := tx.startLog(); err != nil {
-		return err
-	}
 	for _, key := range ordered {
 		write, ok := tx.pending[key]
 		if !ok {
@@ -105,22 +102,5 @@ func (tx *Transaction) prepareOptimistic() error {
 			tx.commitHook("applied")
 		}
 	}
-	return nil
-}
-
-// A private write set has nothing to undo and need not pin WAL. Start the ARIES
-// chain only after validation, before any shared version can be materialized.
-func (tx *Transaction) startLog() error {
-	tx.db.checkpointMu.RLock()
-	defer tx.db.checkpointMu.RUnlock()
-	if err := tx.check(); err != nil {
-		return err
-	}
-	lsn, err := tx.db.wal.add(logRecord{Kind: logBegin, Tx: tx.id})
-	if err != nil {
-		return tx.fail(err)
-	}
-	tx.last = lsn
-	tx.db.setLast(tx.id, lsn)
 	return nil
 }
