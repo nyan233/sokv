@@ -1,11 +1,12 @@
 package sokv
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -274,7 +275,11 @@ func (p *bufferPool) unpin(f *frame) {
 }
 
 // flush batches independent dirty pages; concurrent newer versions stay dirty.
-func (p *bufferPool) flush() error {
+func (p *bufferPool) flush() error { return p.flushPages(32) }
+
+// Bulk maintenance shares aligned snapshots across adjacent-page requests.
+// Frequent background flushing passes 1 to retain its original I/O cadence.
+func (p *bufferPool) flushPages(batchPages int) error {
 	p.flushMu.Lock()
 	defer p.flushMu.Unlock()
 	p.mu.Lock()
@@ -297,13 +302,12 @@ func (p *bufferPool) flush() error {
 			p.unpin(f)
 		}
 	}()
-	type image struct {
-		f      *frame
-		data   []byte
-		lsn    uint64
-		future directio.Future
+	images := make([]flushImage, 0, len(frames))
+	var arena []byte
+	if batchPages > 1 && len(frames) != 0 {
+		slices.SortFunc(frames, func(a, b *frame) int { return cmp.Compare(a.id, b.id) })
+		arena = directio.Aligned(len(frames) * PageSize)
 	}
-	images := make([]image, 0, len(frames))
 	var high uint64
 	for _, f := range frames {
 		// A splitter may hold this page while allocating its sibling. Waiting for
@@ -317,9 +321,15 @@ func (p *bufferPool) flush() error {
 				f.mu.RUnlock()
 				return ErrCorrupt
 			}
-			b := directio.Aligned(PageSize)
+			var b []byte
+			if arena != nil {
+				at := len(images) * PageSize
+				b = arena[at : at+PageSize]
+			} else {
+				b = directio.Aligned(PageSize)
+			}
 			copy(b, f.data)
-			images = append(images, image{f: f, data: b, lsn: pg.lsn})
+			images = append(images, flushImage{f: f, data: b, lsn: pg.lsn, file: p.file, offset: int64(f.id) * PageSize})
 			high = max(high, pg.lsn)
 		}
 		f.mu.RUnlock()
@@ -330,21 +340,8 @@ func (p *bufferPool) flush() error {
 	if err := p.wal.flush(high); err != nil {
 		return err
 	}
-	for i := range images {
-		im := &images[i]
-		im.future = p.file.BulkWriteAt(im.data, int64(im.f.id)*PageSize)
-	}
-	var errs []error
-	for _, im := range images {
-		n, e := im.future.Wait()
-		if e != nil {
-			errs = append(errs, e)
-		} else if n != PageSize {
-			errs = append(errs, io.ErrShortWrite)
-		}
-	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
+	if _, err := writePageImages(images, batchPages); err != nil {
+		return err
 	}
 	if err := p.file.Sync(); err != nil {
 		return err

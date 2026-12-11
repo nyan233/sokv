@@ -189,7 +189,7 @@ func (db *DB) background() {
 				}
 			}
 			if time.Since(lastFlush) >= db.config.FlushInterval {
-				if err := db.pool.flush(); err != nil {
+				if err := db.pool.flushPages(1); err != nil {
 					db.poison(err)
 					return
 				}
