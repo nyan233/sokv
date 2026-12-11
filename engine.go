@@ -36,7 +36,9 @@ type Config struct {
 	// BufferPoolPages optionally caps this file within its instance's shared
 	// budget. Zero permits the full instance budget; no pages are reserved.
 	// Configure InstanceConfig.BufferPoolPages to change the total budget.
-	BufferPoolPages  int
+	BufferPoolPages int
+	// GroupCommitDelay bounds the collection window when multiple transactions
+	// have started shared writes. A lone writer skips the intentional delay.
 	GroupCommitDelay time.Duration
 	FlushInterval    time.Duration
 	// VacuumInterval defaults to one minute; a negative value disables automatic reclamation.

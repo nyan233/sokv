@@ -409,6 +409,7 @@ func (tx *Transaction) startLog() error {
 	}
 	tx.last = lsn
 	tx.db.setLast(tx.id, lsn)
+	tx.db.wal.writers.Add(1)
 	return nil
 }
 
@@ -478,6 +479,9 @@ func (tx *Transaction) finish(state string, stamp uint64) {
 	}
 	delete(tx.db.readers, tx.epoch)
 	tx.db.stateMu.Unlock()
+	if !tx.readOnly && tx.last != 0 {
+		tx.db.wal.writers.Add(-1)
+	}
 	tx.closed = true
 	tx.pending = nil
 	tx.protected = nil

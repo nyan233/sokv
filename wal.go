@@ -9,6 +9,7 @@ import (
 	"hash/crc32"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nyan233/sokv/internal/directio"
@@ -156,6 +157,7 @@ type wal struct {
 	stop          chan struct{}
 	done          chan struct{}
 	delay         time.Duration
+	writers       atomic.Int64 // transactions with materialized undo chains
 	syncs         uint64
 }
 
@@ -474,7 +476,9 @@ func (w *wal) run() {
 			return
 		case <-w.wake:
 		}
-		if w.delay > 0 {
+		// A lone materialized writer has no peer commit to collect. Requests
+		// arriving during I/O still join the following force without a timer.
+		if w.delay > 0 && w.writers.Load() > 1 {
 			timer := time.NewTimer(w.delay)
 			select {
 			case <-timer.C:
