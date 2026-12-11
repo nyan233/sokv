@@ -1,0 +1,62 @@
+// Standalone diagnostic: no Put/Delete, but conflicting transactions force WAL.
+// Run from the benchmarks/tpcc module so its local replace selects this checkout.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/nyan233/sokv"
+)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	if len(os.Args) != 2 {
+		panic("provide a new database directory; files are retained")
+	}
+	check(os.Mkdir(os.Args[1], 0700))
+	i, err := sokv.NewInstance(sokv.InstanceConfig{BufferPoolPages: 64})
+	check(err)
+	db, err := i.Open(sokv.Config{RootDir: os.Args[1], Name: "probe", FlushInterval: time.Hour, VacuumInterval: -1})
+	check(err)
+	owner, err := db.Begin(context.Background(), false)
+	check(err)
+	_, _, err = owner.GetForUpdate([]byte("never-written"))
+	check(err)
+	before := db.Stats()
+	start := time.Now()
+	const attempts = 100
+	for range attempts {
+		tx, err := db.Begin(context.Background(), false)
+		check(err)
+		_, _, err = tx.GetForUpdate([]byte("never-written"))
+		if !errors.Is(err, sokv.ErrConflict) {
+			panic(fmt.Sprintf("want ErrConflict, got %v", err))
+		}
+		check(tx.Close())
+	}
+	elapsed := time.Since(start)
+	after := db.Stats()
+	// This assertion records the present problem, not the desired optimized
+	// behavior. A future lazy-BEGIN implementation should invalidate it.
+	if after.LogSyncs-before.LogSyncs != attempts {
+		panic(fmt.Sprintf("expected one WAL sync per empty rollback, got %d", after.LogSyncs-before.LogSyncs))
+	}
+	check(owner.Close())
+	check(i.Close())
+	check(json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"attempts": attempts, "data_changes": 0,
+		"wal_syncs":   after.LogSyncs - before.LogSyncs,
+		"wal_records": after.LogRecords - before.LogRecords,
+		"seconds":     elapsed.Seconds(), "mean_ms": float64(elapsed.Nanoseconds()) / attempts / 1e6,
+	}))
+}

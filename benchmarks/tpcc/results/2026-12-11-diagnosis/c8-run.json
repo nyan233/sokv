@@ -1,0 +1,344 @@
+{
+  "backend": "sokv",
+  "clients": 8,
+  "command": "run",
+  "command_seconds": 37.367590291,
+  "committed_new_orders_per_minute": 6110.37675639974,
+  "diagnostics": {
+    "begin_read": {
+      "calls": 632,
+      "failures": 0,
+      "mean_ms": 0.0063822721518987345,
+      "total_seconds": 0.004033596
+    },
+    "begin_write": {
+      "calls": 26178,
+      "failures": 0,
+      "mean_ms": 0.025333164336465736,
+      "total_seconds": 0.663171576
+    },
+    "commit_read": {
+      "calls": 632,
+      "failures": 0,
+      "mean_ms": 0.0028919414556962024,
+      "total_seconds": 0.001827707
+    },
+    "commit_write": {
+      "calls": 7397,
+      "failures": 0,
+      "mean_ms": 6.961994024469379,
+      "total_seconds": 51.497869799
+    },
+    "customers_by_last/customer": {
+      "calls": 2336,
+      "failures": 0,
+      "mean_ms": 0.4282465753424658,
+      "total_seconds": 1.000384
+    },
+    "delete/new_order": {
+      "calls": 3239,
+      "failures": 39,
+      "mean_ms": 0.13019336986724298,
+      "total_seconds": 0.421696325
+    },
+    "first_pending/new_order": {
+      "calls": 3239,
+      "failures": 0,
+      "mean_ms": 0.15184993609138622,
+      "total_seconds": 0.491841943
+    },
+    "get/customer": {
+      "calls": 8745,
+      "failures": 0,
+      "mean_ms": 0.11011638193253288,
+      "total_seconds": 0.96296776
+    },
+    "get/district": {
+      "calls": 8259,
+      "failures": 0,
+      "mean_ms": 0.017905435282721878,
+      "total_seconds": 0.14788099
+    },
+    "get/item": {
+      "calls": 35475,
+      "failures": 0,
+      "mean_ms": 0.061605257279774485,
+      "total_seconds": 2.185446502
+    },
+    "get/orders": {
+      "calls": 3239,
+      "failures": 0,
+      "mean_ms": 0.01447791447977771,
+      "total_seconds": 0.046893965
+    },
+    "get/stock": {
+      "calls": 97430,
+      "failures": 0,
+      "mean_ms": 0.0287039166170584,
+      "total_seconds": 2.796622596
+    },
+    "get/warehouse": {
+      "calls": 25819,
+      "failures": 0,
+      "mean_ms": 0.022861822649986444,
+      "total_seconds": 0.590269399
+    },
+    "insert/history": {
+      "calls": 3520,
+      "failures": 0,
+      "mean_ms": 0.041910054545454545,
+      "total_seconds": 0.147523392
+    },
+    "insert/new_order": {
+      "calls": 3612,
+      "failures": 0,
+      "mean_ms": 0.05821254042081949,
+      "total_seconds": 0.210263696
+    },
+    "insert/order_line": {
+      "calls": 35420,
+      "failures": 0,
+      "mean_ms": 0.027678667419536986,
+      "total_seconds": 0.9803784
+    },
+    "insert/orders": {
+      "calls": 3612,
+      "failures": 0,
+      "mean_ms": 0.2191031727574751,
+      "total_seconds": 0.79140066
+    },
+    "latest_order/orders": {
+      "calls": 316,
+      "failures": 0,
+      "mean_ms": 0.34893527215189873,
+      "total_seconds": 0.110263546
+    },
+    "rollback": {
+      "calls": 18781,
+      "failures": 0,
+      "mean_ms": 0.015145793142005218,
+      "total_seconds": 0.284453141
+    },
+    "scan/order_line": {
+      "calls": 3832,
+      "failures": 0,
+      "mean_ms": 0.11357564639874738,
+      "total_seconds": 0.435221877
+    },
+    "update/customer": {
+      "calls": 6721,
+      "failures": 1,
+      "mean_ms": 0.08451654485939593,
+      "total_seconds": 0.568035698
+    },
+    "update/district": {
+      "calls": 7943,
+      "failures": 810,
+      "mean_ms": 0.7503266322548156,
+      "total_seconds": 5.95984444
+    },
+    "update/order_line": {
+      "calls": 31885,
+      "failures": 0,
+      "mean_ms": 0.02146374386074957,
+      "total_seconds": 0.684371473
+    },
+    "update/orders": {
+      "calls": 3200,
+      "failures": 0,
+      "mean_ms": 0.043868633125,
+      "total_seconds": 0.140379626
+    },
+    "update/stock": {
+      "calls": 35444,
+      "failures": 24,
+      "mean_ms": 0.06396220068276717,
+      "total_seconds": 2.267076241
+    },
+    "update/warehouse": {
+      "calls": 21775,
+      "failures": 17876,
+      "mean_ms": 5.496254632192882,
+      "total_seconds": 119.680944616
+    }
+  },
+  "elapsed_seconds": 30.057066417,
+  "engine_stats_before_close": {
+    "reader_pool": {
+      "MaxOpenConnections": 8,
+      "OpenConnections": 2,
+      "InUse": 0,
+      "Idle": 2,
+      "WaitCount": 0,
+      "WaitDuration": 0,
+      "MaxIdleClosed": 0,
+      "MaxIdleTimeClosed": 0,
+      "MaxLifetimeClosed": 0
+    },
+    "sokv": {
+      "FreePages": 0,
+      "WALBytes": 1090678784,
+      "WALGeneration": 10,
+      "FirstLSN": 1993255,
+      "LastLSN": 2465476,
+      "CachedPages": 16384,
+      "BufferCapacity": 16384,
+      "CacheHits": 22424483,
+      "CacheMisses": 102523,
+      "Evictions": 86139,
+      "TreeSplits": 221,
+      "LogRecords": 472222,
+      "DurableLSN": 2465335,
+      "LogSyncs": 7966,
+      "DirtyPages": 4875,
+      "DemandFlushes": 0,
+      "DirtyEvictionWaits": 0
+    },
+    "writer_pool": {
+      "MaxOpenConnections": 8,
+      "OpenConnections": 8,
+      "InUse": 0,
+      "Idle": 8,
+      "WaitCount": 0,
+      "WaitDuration": 0,
+      "MaxIdleClosed": 0,
+      "MaxIdleTimeClosed": 0,
+      "MaxLifetimeClosed": 0
+    }
+  },
+  "file_bytes_after_close": {
+    ".control": 8192,
+    ".data": 184229888,
+    ".wal": 118784,
+    ".wal.alt": 0
+  },
+  "metrics": {
+    "delivery": {
+      "attempts": 317,
+      "commits": 281,
+      "conflicts": 36,
+      "delivered_orders": 2810,
+      "expected_aborts": 0,
+      "p50_ms": 13.103625,
+      "p95_ms": 28.082083,
+      "p99_ms": 51.038084,
+      "requests": 281,
+      "retries": 36,
+      "unexpected_errors": 0
+    },
+    "new_order": {
+      "attempts": 3475,
+      "commits": 3061,
+      "conflicts": 385,
+      "delivered_orders": 0,
+      "expected_aborts": 29,
+      "p50_ms": 8.773,
+      "p95_ms": 18.998708,
+      "p99_ms": 33.237292,
+      "requests": 3090,
+      "retries": 385,
+      "unexpected_errors": 0
+    },
+    "order_status": {
+      "attempts": 276,
+      "commits": 276,
+      "conflicts": 0,
+      "delivered_orders": 0,
+      "expected_aborts": 0,
+      "p50_ms": 0.486334,
+      "p95_ms": 1.188708,
+      "p99_ms": 7.796125,
+      "requests": 276,
+      "retries": 0,
+      "unexpected_errors": 0
+    },
+    "payment": {
+      "attempts": 18727,
+      "commits": 3034,
+      "conflicts": 15693,
+      "delivered_orders": 0,
+      "expected_aborts": 0,
+      "p50_ms": 9.997792,
+      "p95_ms": 393.025333,
+      "p99_ms": 989.036625,
+      "requests": 3034,
+      "retries": 15693,
+      "unexpected_errors": 0
+    },
+    "stock_level": {
+      "attempts": 267,
+      "commits": 267,
+      "conflicts": 0,
+      "delivered_orders": 0,
+      "expected_aborts": 0,
+      "p50_ms": 2.882916,
+      "p95_ms": 3.96075,
+      "p99_ms": 9.199667,
+      "requests": 267,
+      "retries": 0,
+      "unexpected_errors": 0
+    }
+  },
+  "profile_scope": "warmup and measurement, excluding open and close; diagnostic overhead is included",
+  "scale": {
+    "warehouses": 1,
+    "items": 100000,
+    "districts": 10,
+    "customers": 3000,
+    "pending_orders": 900
+  },
+  "seed": 1,
+  "settings": {
+    "batch": 256,
+    "cache_pages": 16384,
+    "duration_seconds": 30,
+    "engine": {
+      "backend": "sokv",
+      "buffer_policy": "CLOCK",
+      "cache_budget_bytes": 134217728,
+      "durability": "native synchronous direct writes; F_FULLFSYNC on Darwin",
+      "encryption": false,
+      "io_workers": 10,
+      "maintenance": "engine defaults: 100ms flush, 1min vacuum, 64MiB WAL trigger",
+      "page_bytes": 8192,
+      "reader_connections": 8,
+      "requested_queue_depth": 256,
+      "writer_connections": 8
+    },
+    "engine_maintenance": "defaults",
+    "gomaxprocs": 8,
+    "io_workers": 0,
+    "max_retries": 1000,
+    "operations_per_client": 0,
+    "queue_depth": 256,
+    "run_id": 1
+  },
+  "totals": {
+    "attempts": 23062,
+    "commits": 6919,
+    "conflicts": 16114,
+    "delivered_orders": 2810,
+    "expected_aborts": 29,
+    "p50_ms": 8.942291,
+    "p95_ms": 105.97025,
+    "p99_ms": 730.002584,
+    "requests": 6948,
+    "retries": 16114,
+    "unexpected_errors": 0
+  },
+  "warmup_elapsed_seconds": 5.068539875,
+  "warmup_seconds": 5,
+  "warmup_totals": {
+    "attempts": 3748,
+    "commits": 1110,
+    "conflicts": 2636,
+    "delivered_orders": 390,
+    "expected_aborts": 2,
+    "p50_ms": 9.238167,
+    "p95_ms": 113.089584,
+    "p99_ms": 663.006542,
+    "requests": 1112,
+    "retries": 2636,
+    "unexpected_errors": 0
+  }
+}

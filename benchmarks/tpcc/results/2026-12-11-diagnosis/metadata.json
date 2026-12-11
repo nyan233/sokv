@@ -1,0 +1,11 @@
+{
+  "source_commit": "0ac390da7a0bdd58be3972f9d621830f72570a1c",
+  "go": "go version go1.25.0 darwin/arm64",
+  "profile_scope": "warmup+measurement excluding open/close; opt-in wall timing and CPU/block/mutex instrumentation",
+  "sources": {
+    "benchmarks/tpcc/cmd/tpcc/main.go": "9881483f37ab0c4d551c4a9aafea2f3b3016f8dcdb5f1cb306e942d072a4e00d",
+    "benchmarks/tpcc/cmd/tpcc/profile.go": "c8ffac83f9c79632bd721aef5deb6fd0388bf4d75b2c34f2637f5a69a00e59e2",
+    "sql/execute.go": "b2819a69a61d0e62b731918428f634f831b05cc0cda6aead2655209478c17ba2"
+  },
+  "binary_sha256": "381538776a886e0c98e8dcceb38562d197dd582cf885c673bdd79288b99ef1cd"
+}

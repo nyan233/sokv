@@ -1,0 +1,121 @@
+Total: 801.87s
+ROUTINE ======================== database/sql.(*Tx).rollback in /usr/local/go/src/database/sql/sql.go
+         0   204.21ms (flat, cum) 0.025% of Total
+         .          .   2326:func (tx *Tx) rollback(discardConn bool) error {
+         .          .   2327:	if !tx.done.CompareAndSwap(false, true) {
+         .          .   2328:		return ErrTxDone
+         .          .   2329:	}
+         .          .   2330:
+         .          .   2331:	if rollbackHook != nil {
+         .          .   2332:		rollbackHook()
+         .          .   2333:	}
+         .          .   2334:
+         .          .   2335:	// Cancel the Tx to release any active R-closemu locks.
+         .          .   2336:	// This is safe to do because tx.done has already transitioned
+         .          .   2337:	// from 0 to 1. Hold the W-closemu lock prior to rollback
+         .          .   2338:	// to ensure no other connection has an active query.
+         .     1000us   2339:	tx.cancel()
+         .          .   2340:	tx.closemu.Lock()
+         .          .   2341:	tx.closemu.Unlock()
+         .          .   2342:
+         .          .   2343:	var err error
+         .   193.21ms   2344:	withLock(tx.dc, func() {
+         .          .   2345:		err = tx.txi.Rollback()
+         .          .   2346:	})
+         .          .   2347:	if !errors.Is(err, driver.ErrBadConn) {
+         .        9ms   2348:		tx.closePrepared()
+         .          .   2349:	}
+         .          .   2350:	if discardConn {
+         .          .   2351:		err = driver.ErrBadConn
+         .          .   2352:	}
+         .     1000us   2353:	tx.close(err)
+         .          .   2354:	return err
+         .          .   2355:}
+         .          .   2356:
+         .          .   2357:// Rollback aborts the transaction.
+         .          .   2358:func (tx *Tx) Rollback() error {
+ROUTINE ======================== database/sql.(*Tx).rollback.func1 in /usr/local/go/src/database/sql/sql.go
+         0   193.21ms (flat, cum) 0.024% of Total
+         .          .   2344:	withLock(tx.dc, func() {
+         .   193.21ms   2345:		err = tx.txi.Rollback()
+         .          .   2346:	})
+         .          .   2347:	if !errors.Is(err, driver.ErrBadConn) {
+         .          .   2348:		tx.closePrepared()
+         .          .   2349:	}
+         .          .   2350:	if discardConn {
+ROUTINE ======================== github.com/nyan233/sokv.(*Transaction).rollback in /Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-sqlite/transactions.go
+         0    120.99s (flat, cum) 15.09% of Total
+         .          .    478:func (tx *Transaction) rollback() error {
+         .          .    479:	if tx.readOnly || tx.last == 0 {
+         .          .    480:		tx.finish("aborted", 0)
+         .          .    481:		return nil
+         .          .    482:	}
+         .          .    483:	tx.db.checkpointMu.RLock()
+         .          .    484:	defer tx.db.checkpointMu.RUnlock()
+         .          .    485:	// A failed bank publication may already be durable. Only restart can choose
+         .          .    486:	// the authoritative WAL; never append rollback/commit records to either bank.
+         .          .    487:	tx.db.stateMu.Lock()
+         .          .    488:	fatal := tx.db.fatal
+         .          .    489:	tx.db.stateMu.Unlock()
+         .          .    490:	if fatal != nil {
+         .          .    491:		tx.finish("aborted", 0)
+         .          .    492:		return fatal
+         .          .    493:	}
+         .          .    494:	var retired []uint64
+         .          .    495:	undo := tx.last
+         .        3ms    496:	abort, e := tx.db.wal.add(logRecord{Kind: logAbort, Tx: tx.id, Prev: tx.last})
+         .          .    497:	if e != nil {
+         .          .    498:		tx.finish("aborted", 0)
+         .          .    499:		tx.db.poison(e)
+         .          .    500:		return e
+         .          .    501:	}
+         .          .    502:	tx.last = abort
+         .          .    503:	for undo != 0 {
+         .   191.66ms    504:		r, err := tx.db.wal.record(undo)
+         .          .    505:		if err != nil {
+         .          .    506:			e = err
+         .          .    507:			break
+         .          .    508:		}
+         .          .    509:		if r.Kind == logCLR {
+         .          .    510:			undo = r.UndoNext
+         .          .    511:			continue
+         .          .    512:		}
+         .          .    513:		if r.Kind == logUpdate {
+         .          .    514:			pages, err := tx.db.versionPages(r.After, false)
+         .          .    515:			if err != nil {
+         .          .    516:				e = err
+         .          .    517:				break
+         .          .    518:			}
+         .          .    519:			retired = append(retired, pages...)
+         .          .    520:			tree, err := tx.db.treeFor(r.Tree)
+         .          .    521:			if err != nil {
+         .          .    522:				e = err
+         .          .    523:				break
+         .          .    524:			}
+         .          .    525:			clr, _, err := tree.change(r.Key, r.Before, logRecord{Kind: logCLR, Tx: tx.id, Prev: tx.last, UndoNext: r.Prev})
+         .          .    526:			if err != nil {
+         .          .    527:				e = err
+         .          .    528:				break
+         .          .    529:			}
+         .          .    530:			tx.last = clr
+         .          .    531:		}
+         .          .    532:		undo = r.Prev
+         .          .    533:	}
+         .          .    534:	if e == nil {
+         .          .    535:		tx.last, e = tx.db.wal.add(logRecord{Kind: logEnd, Tx: tx.id, Prev: tx.last})
+         .          .    536:	}
+         .          .    537:	if e == nil {
+         .    120.79s    538:		e = tx.db.wal.flush(tx.last)
+         .          .    539:	}
+         .          .    540:	if e != nil {
+         .          .    541:		tx.db.poison(e)
+         .          .    542:	}
+         .          .    543:	if e == nil {
+         .        5ms    544:		tx.db.retire(retired)
+         .          .    545:	}
+         .       10ms    546:	tx.finish("aborted", 0)
+         .          .    547:	return e
+         .          .    548:}
+         .          .    549:func (tx *Transaction) Close() error {
+         .          .    550:	tx.mu.Lock()
+         .          .    551:	defer tx.mu.Unlock()

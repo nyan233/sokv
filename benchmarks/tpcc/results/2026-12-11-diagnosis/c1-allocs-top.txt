@@ -1,0 +1,47 @@
+File: tpcc
+Type: alloc_space
+Time: 2026-12-11 18:33:29 CST
+Showing nodes accounting for 6344.86MB, 43.16% of 14700.56MB total
+Dropped 213 nodes (cum <= 73.50MB)
+Showing top 40 nodes out of 121
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%  7316.51MB 49.77%  github.com/nyan233/sokv/benchmarks/tpcc.ExecuteResult
+         0     0%     0%  7316.51MB 49.77%  github.com/nyan233/sokv/benchmarks/tpcc.retryRequest
+         0     0%     0%  7316.51MB 49.77%  github.com/nyan233/sokv/benchmarks/tpcc.runPhase.func1
+         0     0%     0%  7075.57MB 48.13%  database/sql.(*DB).retry
+         0     0%     0%  6922.43MB 47.09%  github.com/nyan233/sokv/sql.(*connection).run
+   94.02MB  0.64%  0.64%  6873.92MB 46.76%  github.com/nyan233/sokv/sql.execute
+         0     0%  0.64%  6453.81MB 43.90%  github.com/nyan233/sokv.(*DB).background
+         0     0%  0.64%  6004.75MB 40.85%  github.com/nyan233/sokv.(*DB).Vacuum
+         0     0%  0.64%  5336.15MB 36.30%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).write
+         0     0%  0.64%  5329.15MB 36.25%  database/sql.(*Stmt).ExecContext
+         0     0%  0.64%  5329.15MB 36.25%  database/sql.(*Stmt).ExecContext.func1
+    1.50MB  0.01%  0.65%  5327.65MB 36.24%  database/sql.resultFromStatement
+    1.50MB  0.01%  0.66%  5287.52MB 35.97%  github.com/nyan233/sokv.(*bufferPool).logPage
+         0     0%  0.66%  5272.12MB 35.86%  database/sql.ctxDriverStmtExec
+       1MB 0.0068%  0.67%  5272.12MB 35.86%  github.com/nyan233/sokv/sql.(*prepared).ExecContext
+    1.50MB  0.01%  0.68%  4714.39MB 32.07%  github.com/nyan233/sokv.(*Transaction).writeEntry
+         0     0%  0.68%  4714.39MB 32.07%  github.com/nyan233/sokv.(*Transaction).writeValue
+         0     0%  0.68%  4712.39MB 32.06%  github.com/nyan233/sokv.(*Transaction).apply
+         0     0%  0.68%  4607.49MB 31.34%  github.com/nyan233/sokv.(*Bucket).Put (inline)
+   43.01MB  0.29%  0.97%  4451.98MB 30.28%  github.com/nyan233/sokv.(*wal).append
+      46MB  0.31%  1.28%  4308.50MB 29.31%  github.com/nyan233/sokv.(*DB).pruneTree
+         0     0%  1.28%  4308.50MB 29.31%  github.com/nyan233/sokv.(*DB).pruneVersions
+    5.50MB 0.037%  1.32%  4278.89MB 29.11%  github.com/nyan233/sokv/benchmarks/tpcc.executeNewOrder
+      17MB  0.12%  1.44%  3173.97MB 21.59%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).Update
+         0     0%  1.44%  3173.97MB 21.59%  main.(*diagnosticTx).Update
+         0     0%  1.44%  3112.73MB 21.17%  github.com/nyan233/sokv.(*DB).pruneKey
+         0     0%  1.44%  2814.67MB 19.15%  github.com/nyan233/sokv.(*blinkTree).change
+         0     0%  1.44%  2750.27MB 18.71%  github.com/nyan233/sokv/sql.(*vm).update
+ 2704.73MB 18.40% 19.83%  2704.73MB 18.40%  github.com/nyan233/sokv/internal/directio.Aligned (inline)
+         0     0% 19.83%  2478.34MB 16.86%  github.com/nyan233/sokv.(*DB).freezeVersion
+         0     0% 19.83%  2372.81MB 16.14%  github.com/nyan233/sokv.(*bufferPool).logPage.func1
+ 2354.80MB 16.02% 35.85%  2354.80MB 16.02%  github.com/nyan233/sokv.encodePage
+       5MB 0.034% 35.89%  2070.78MB 14.09%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).Insert
+         0     0% 35.89%  2070.78MB 14.09%  main.(*diagnosticTx).Insert
+   31.51MB  0.21% 36.10%  1974.75MB 13.43%  github.com/nyan233/sokv/sql.insertRows
+  886.18MB  6.03% 42.13%  1969.69MB 13.40%  github.com/nyan233/sokv.encodeRecord
+   19.01MB  0.13% 42.26%  1933.08MB 13.15%  github.com/nyan233/sokv.(*blinkTree).writeVersion
+  107.60MB  0.73% 42.99%  1914.07MB 13.02%  github.com/nyan233/sokv.(*blinkTree).writeSmallVersion
+    0.50MB 0.0034% 42.99%  1737.32MB 11.82%  database/sql.(*Stmt).QueryContext
+   24.50MB  0.17% 43.16%  1736.82MB 11.81%  database/sql.(*Stmt).QueryContext.func1

@@ -1,0 +1,47 @@
+File: tpcc
+Type: delay
+Time: 2026-12-11 18:34:08 CST
+Showing nodes accounting for 798.72s, 99.61% of 801.87s total
+Dropped 154 nodes (cum <= 4.01s)
+Showing top 40 nodes out of 63
+      flat  flat%   sum%        cum   cum%
+   328.88s 41.01% 41.01%    328.88s 41.01%  runtime.chanrecv1
+         0     0% 41.01%    325.20s 40.55%  github.com/nyan233/sokv/internal/directio.(*darwinEngine).run.func1
+         0     0% 41.01%    325.20s 40.55%  github.com/nyan233/sokv/internal/directio.(*scheduler).next
+         0     0% 41.01%    325.20s 40.55%  github.com/nyan233/sokv/internal/directio.runDarwinQueue
+   325.12s 40.55% 81.56%    325.18s 40.55%  sync.(*Cond).Wait
+         0     0% 81.56%    268.23s 33.45%  github.com/nyan233/sokv/benchmarks/tpcc.retryRequest
+         0     0% 81.56%    268.23s 33.45%  github.com/nyan233/sokv/benchmarks/tpcc.runPhase.func1
+         0     0% 81.56%    181.08s 22.58%  github.com/nyan233/sokv/benchmarks/tpcc.ExecuteResult
+         0     0% 81.56%    172.24s 21.48%  github.com/nyan233/sokv.(*wal).flush
+         0     0% 81.56%    140.09s 17.47%  database/sql.(*DB).beginDC.gowrap1
+         0     0% 81.56%    140.09s 17.47%  database/sql.(*Tx).awaitDone
+         0     0% 81.56%    129.84s 16.19%  database/sql.(*DB).retry
+         0     0% 81.56%    129.42s 16.14%  github.com/nyan233/sokv/sql.(*connection).run
+         0     0% 81.56%    124.87s 15.57%  database/sql.(*Stmt).ExecContext
+         0     0% 81.56%    124.87s 15.57%  database/sql.(*Stmt).ExecContext.func1
+         0     0% 81.56%    124.87s 15.57%  database/sql.ctxDriverStmtExec
+         0     0% 81.56%    124.87s 15.57%  database/sql.resultFromStatement
+         0     0% 81.56%    124.87s 15.57%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).write
+         0     0% 81.56%    124.87s 15.57%  github.com/nyan233/sokv/sql.(*prepared).ExecContext
+         0     0% 81.56%    124.38s 15.51%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).Update
+         0     0% 81.56%    124.38s 15.51%  main.(*diagnosticTx).Update
+         0     0% 81.56%    121.80s 15.19%  github.com/nyan233/sokv/benchmarks/tpcc.executePayment
+         0     0% 81.56%    120.99s 15.09%  github.com/nyan233/sokv.(*Transaction).Close
+         0     0% 81.56%    120.99s 15.09%  github.com/nyan233/sokv.(*Transaction).rollback
+         0     0% 81.56%    120.80s 15.06%  github.com/nyan233/sokv/sql.(*session).abort
+   109.56s 13.66% 95.22%    109.56s 13.66%  runtime.selectgo
+         0     0% 95.22%     51.63s  6.44%  database/sql.withLock
+         0     0% 95.22%     51.21s  6.39%  github.com/nyan233/sokv/sql.(*transaction).finish
+         0     0% 95.22%     51.02s  6.36%  database/sql.(*Tx).Commit
+         0     0% 95.22%     51.02s  6.36%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).Commit
+         0     0% 95.22%     51.02s  6.36%  main.(*diagnosticTx).Commit
+         0     0% 95.22%     51.02s  6.36%  database/sql.(*Tx).Commit.func1
+         0     0% 95.22%     51.02s  6.36%  github.com/nyan233/sokv.(*Transaction).Commit
+         0     0% 95.22%     51.02s  6.36%  github.com/nyan233/sokv/sql.(*transaction).Commit
+         0     0% 95.22%     35.24s  4.39%  main.execute
+         0     0% 95.22%     35.24s  4.39%  main.main
+         0     0% 95.22%     35.24s  4.39%  runtime.main
+    35.15s  4.38% 99.61%     35.15s  4.38%  sync.(*WaitGroup).Wait
+         0     0% 99.61%     35.13s  4.38%  github.com/nyan233/sokv/benchmarks/tpcc.Run
+         0     0% 99.61%     35.13s  4.38%  github.com/nyan233/sokv/benchmarks/tpcc.runPhase

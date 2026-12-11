@@ -1,0 +1,110 @@
+[
+  {
+    "label": "c1-run",
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/tpcc",
+      "run",
+      "-backend",
+      "sokv",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/c1-db",
+      "-clients",
+      "1",
+      "-warmup",
+      "5s",
+      "-duration",
+      "30s",
+      "-profile-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/c1-profile"
+    ],
+    "seconds": 36.73121475,
+    "exit_code": 0
+  },
+  {
+    "label": "c1-validate",
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/tpcc",
+      "validate",
+      "-backend",
+      "sokv",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/c1-db",
+      "-clients",
+      "1"
+    ],
+    "seconds": 2.290723,
+    "exit_code": 0
+  },
+  {
+    "label": "c8-run",
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/tpcc",
+      "run",
+      "-backend",
+      "sokv",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/c8-db",
+      "-clients",
+      "8",
+      "-warmup",
+      "5s",
+      "-duration",
+      "30s",
+      "-profile-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/c8-profile"
+    ],
+    "seconds": 37.455329708,
+    "exit_code": 0
+  },
+  {
+    "label": "c8-validate",
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/tpcc",
+      "validate",
+      "-backend",
+      "sokv",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/c8-db",
+      "-clients",
+      "8"
+    ],
+    "seconds": 2.913500208000002,
+    "exit_code": 0
+  },
+  {
+    "label": "sqlite-c1-run",
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/tpcc",
+      "run",
+      "-backend",
+      "sqlite",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/sqlite-c1-db",
+      "-clients",
+      "1",
+      "-warmup",
+      "5s",
+      "-duration",
+      "30s",
+      "-profile-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/sqlite-c1-profile"
+    ],
+    "seconds": 35.2538135,
+    "exit_code": 0
+  },
+  {
+    "label": "sqlite-c1-validate",
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/tpcc",
+      "validate",
+      "-backend",
+      "sqlite",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-diagnosis-20261211/sqlite-c1-db",
+      "-clients",
+      "1"
+    ],
+    "seconds": 0.8717499170000025,
+    "exit_code": 0
+  }
+]
