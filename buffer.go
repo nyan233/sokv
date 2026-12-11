@@ -235,7 +235,12 @@ func (p *bufferPool) pin(id uint64, create bool) (*frame, error) {
 					err = ErrCorrupt
 				} else {
 					var decoded *diskPage
-					decoded, err = decodePage(f.data, id)
+					if p.wal.cipher != nil {
+						err = p.wal.cipher.openPage(f.data, id)
+					}
+					if err == nil {
+						decoded, err = decodePage(f.data, id)
+					}
 					f.decoded.Store(decoded)
 				}
 			}
@@ -339,6 +344,13 @@ func (p *bufferPool) flushPages(batchPages int) error {
 	}
 	if err := p.wal.flush(high); err != nil {
 		return err
+	}
+	if p.wal.cipher != nil {
+		for _, image := range images {
+			if err := p.wal.cipher.sealPage(image.data, image.f.id); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := writePageImages(images, batchPages); err != nil {
 		return err

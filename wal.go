@@ -132,6 +132,7 @@ func decodeRecord(b []byte) (logRecord, error) {
 }
 
 type wal struct {
+	cipher        *pageCipher
 	ioMu          sync.RWMutex // record reads versus bank rotation
 	mu            sync.Mutex
 	base          uint64
@@ -177,9 +178,12 @@ type logLocation struct {
 
 func logMetadata(r logRecord) logRecord { r.Key = nil; r.Data = nil; return r }
 
-func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, error) {
+func openWAL(f *directio.File, anchor walAnchor, delay time.Duration, ciphers ...*pageCipher) (*wal, error) {
 	base := anchor.Base
 	w := &wal{file: f, base: base, last: base - 1, offset: walBankHeaderSize, changed: make(chan struct{}), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), delay: delay, unflushed: make(map[uint64][]byte)}
+	if len(ciphers) != 0 {
+		w.cipher = ciphers[0]
+	}
 	size, err := f.Size()
 	if err != nil {
 		return nil, err
@@ -193,14 +197,19 @@ func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, err
 		if n < directio.Alignment {
 			break
 		} // incomplete final direct-I/O block
-		if !bytes.Equal(h[:8], walBlockMagic) {
-			return nil, fmt.Errorf("%w: WAL header at %d", ErrCorrupt, w.offset)
+		length, e := w.blockLength(h)
+		if e != nil {
+			return nil, fmt.Errorf("%w: WAL header at %d", e, w.offset)
 		}
-		length := int(binary.LittleEndian.Uint32(h[12:]))
 		if length < directio.Alignment || length%directio.Alignment != 0 || length > maxLogBlockSize {
 			return nil, fmt.Errorf("%w: WAL frame length", ErrCorrupt)
 		}
 		if w.offset+int64(length) > size {
+			if w.cipher != nil {
+				// The length is authenticated only with the whole block. Do not
+				// let a damaged length turn a durable block into a discarded tail.
+				return nil, encryptionAuthError("incomplete WAL block")
+			}
 			break
 		}
 		b := h
@@ -214,9 +223,14 @@ func openWAL(f *directio.File, anchor walAnchor, delay time.Duration) (*wal, err
 				break
 			}
 		}
+		if w.cipher != nil {
+			if e := w.cipher.openWALBlock(b); e != nil {
+				return nil, e
+			}
+		}
 		records, positions, e := decodeLogBlock(b)
 		if e != nil {
-			if w.offset+int64(length) == size {
+			if w.cipher == nil && w.offset+int64(length) == size {
 				break
 			}
 			return nil, fmt.Errorf("%w: interior WAL frame at %d", e, w.offset)
@@ -286,7 +300,7 @@ func (w *wal) append(size int, build func(uint64) (logRecord, error)) (uint64, e
 	}
 	w.reserved++
 	lsn := w.reserved
-	entry := &logBuild{budget: int64(alignLog(logBlockHeaderSize + size))}
+	entry := &logBuild{budget: int64(alignLog(logBlockHeaderSize + size + w.cipherOverhead()))}
 	if w.buildTail == nil {
 		w.buildHead = entry
 	} else {
@@ -304,7 +318,7 @@ func (w *wal) append(size int, build func(uint64) (logRecord, error)) (uint64, e
 			err = fmt.Errorf("WAL record exceeds reserved size")
 		} else {
 			b = encodeRecord(r)
-			if alignLog(logBlockHeaderSize+len(b)) > maxLogBlockSize {
+			if alignLog(logBlockHeaderSize+len(b)+w.cipherOverhead()) > maxLogBlockSize {
 				err = fmt.Errorf("WAL block exceeds maximum size")
 			}
 		}
@@ -351,11 +365,11 @@ func (w *wal) append(size int, build func(uint64) (logRecord, error)) (uint64, e
 // and random-access metadata never contain reservations or holes.
 func (w *wal) publishLocked(r logRecord, b []byte) {
 	var block *logBlock
-	if n := len(w.pending); n != 0 && logBlockHeaderSize+w.pending[n-1].used+len(b) <= targetLogBlockSize {
+	if n := len(w.pending); n != 0 && logBlockHeaderSize+w.pending[n-1].used+len(b)+w.cipherOverhead() <= targetLogBlockSize {
 		block = w.pending[n-1]
 		w.nextOffset -= int64(block.size())
 	} else {
-		block = &logBlock{offset: w.nextOffset, first: r.LSN}
+		block = &logBlock{offset: w.nextOffset, first: r.LSN, overhead: w.cipherOverhead()}
 		w.pending = append(w.pending, block)
 	}
 	w.index.append(r, logLocation{offset: block.offset, length: len(b), within: logBlockHeaderSize + block.used})
@@ -431,6 +445,9 @@ func (w *wal) record(lsn uint64) (logRecord, error) {
 	}
 	loc := w.index.at(int(lsn - w.base)).location
 	w.mu.Unlock()
+	if w.cipher != nil {
+		return w.encryptedRecord(lsn, loc)
+	}
 	start := loc.within / directio.Alignment * directio.Alignment
 	skip := loc.within - start
 	b := directio.Aligned(alignLog(skip + loc.length))
@@ -496,11 +513,22 @@ func (w *wal) run() {
 		}
 		b := directio.Aligned(size)
 		pos := 0
+		var err error
 		for _, p := range pending {
-			p.encode(b[pos : pos+p.size()])
+			block := b[pos : pos+p.size()]
+			p.encode(block)
+			if w.cipher != nil {
+				err = w.cipher.sealWAL(block)
+				if err != nil {
+					break
+				}
+			}
 			pos += p.size()
 		}
-		n, err := w.file.WriteAt(b, offset).Wait()
+		var n int
+		if err == nil {
+			n, err = w.file.WriteAt(b, offset).Wait()
+		}
 		if err == nil && n != len(b) {
 			err = io.ErrShortWrite
 		}

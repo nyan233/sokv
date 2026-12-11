@@ -148,3 +148,23 @@ func (c *pageCipher) openWALBlock(b []byte) error {
 	clear(b[len(b)-encryptedWALOverhead:])
 	return nil
 }
+
+func (w *wal) cipherOverhead() int {
+	if w.cipher != nil {
+		return encryptedWALOverhead
+	}
+	return 0
+}
+
+func (w *wal) blockLength(b []byte) (int, error) {
+	if w.cipher != nil {
+		if string(b[:8]) != encryptedWALMagic {
+			return 0, encryptionAuthError("WAL magic")
+		}
+		return int(binary.LittleEndian.Uint32(b[8:])), nil
+	}
+	if !bytes.Equal(b[:8], walBlockMagic) {
+		return 0, ErrCorrupt
+	}
+	return int(binary.LittleEndian.Uint32(b[12:])), nil
+}

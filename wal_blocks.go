@@ -18,11 +18,12 @@ var walBlockMagic = []byte("SOKVWB07")
 // force never rewrites padding in an already durable block, so a torn append
 // cannot destroy an earlier acknowledged commit in that block.
 type logBlock struct {
-	offset int64
-	first  uint64
-	count  uint32
-	used   int
-	parts  [][]byte // immutable encoded records, copied only by the I/O writer
+	overhead int // encrypted framing; zero preserves the plaintext format
+	offset   int64
+	first    uint64
+	count    uint32
+	used     int
+	parts    [][]byte // immutable encoded records, copied only by the I/O writer
 }
 
 func (b *logBlock) append(record []byte) {
@@ -34,7 +35,7 @@ func (b *logBlock) append(record []byte) {
 func alignLog(n int) int {
 	return (n + directio.Alignment - 1) / directio.Alignment * directio.Alignment
 }
-func (b *logBlock) size() int { return alignLog(logBlockHeaderSize + b.used) }
+func (b *logBlock) size() int { return alignLog(logBlockHeaderSize + b.used + b.overhead) }
 func (b *logBlock) encode(dst []byte) {
 	copy(dst, walBlockMagic)
 	binary.LittleEndian.PutUint32(dst[12:], uint32(len(dst)))

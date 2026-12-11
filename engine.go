@@ -29,6 +29,10 @@ var (
 type Config struct {
 	RootDir string
 	Name    string
+	// EncryptionKey enables AES-256-GCM for pages, WAL, and storage headers.
+	// Supply a 32-byte random raw key on every open; nil keeps the plaintext format.
+	// The key is copied during Open. Existing files cannot be converted in place.
+	EncryptionKey []byte
 	// BufferPoolPages optionally caps this file within its instance's shared
 	// budget. Zero permits the full instance budget; no pages are reserved.
 	// Configure InstanceConfig.BufferPoolPages to change the total budget.
@@ -95,6 +99,12 @@ type DB struct {
 func Open(config Config) (*DB, error) { return DefaultInstance().Open(config) }
 
 func openDatabase(config Config, instance *Instance) (db *DB, err error) {
+	if len(config.EncryptionKey) != 0 && len(config.EncryptionKey) != 32 {
+		return nil, ErrEncryptionKey
+	}
+	key := bytes.Clone(config.EncryptionKey)
+	defer clear(key)
+	config.EncryptionKey = nil
 	if config.GroupCommitDelay == 0 {
 		config.GroupCommitDelay = 200 * time.Microsecond
 	}
@@ -129,12 +139,12 @@ func openDatabase(config Config, instance *Instance) (db *DB, err error) {
 		data.Close()
 		return nil, err
 	}
-	files, err := openWALFiles(engine, filepath.Join(config.RootDir, config.Name), size == 0)
+	files, err := openWALFiles(engine, filepath.Join(config.RootDir, config.Name), size == 0, key)
 	if err != nil {
 		data.Close()
 		return nil, err
 	}
-	w, err := openWAL(files.banks[files.anchor.Bank], files.anchor, config.GroupCommitDelay)
+	w, err := openWAL(files.banks[files.anchor.Bank], files.anchor, config.GroupCommitDelay, files.cipher)
 	if err != nil {
 		data.Close()
 		files.close()

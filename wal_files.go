@@ -2,6 +2,7 @@ package sokv
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ type walAnchor struct {
 	Checkpoint       uint64 // this record must survive; a torn tail cannot erase it
 }
 type walFiles struct {
+	cipher  *pageCipher
 	control *directio.File
 	banks   [2]*directio.File
 	anchor  walAnchor // protected by the DB maintenance barrier
@@ -62,7 +64,14 @@ func writeAligned(f *directio.File, b []byte, off int64) error {
 	return nil
 }
 
-func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFiles, error) {
+func openWALFiles(engine *directio.Engine, path string, emptyData bool, keys ...[]byte) (*walFiles, error) {
+	var key []byte
+	if len(keys) != 0 {
+		key = keys[0]
+	}
+	if len(key) != 0 && len(key) != 32 {
+		return nil, ErrEncryptionKey
+	}
 	s := new(walFiles)
 	var err error
 	s.control, err = engine.Open(path + ".control")
@@ -76,6 +85,7 @@ func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFil
 			return fail(err)
 		}
 	}
+	var headerErr error
 	for slot := range 2 {
 		b := directio.Aligned(directio.Alignment)
 		n, e := s.control.ReadAt(b, int64(slot*directio.Alignment)).Wait()
@@ -88,9 +98,19 @@ func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFil
 		if n != len(b) {
 			continue
 		}
-		a, e := readStorageHeader(b, controlMagic)
-		if e == nil && a.Generation > s.anchor.Generation {
-			s.anchor = a
+		a, c, e := openStorageHeader(b, controlMagic, key)
+		if errors.Is(e, ErrEncryptionMode) || errors.Is(e, ErrEncryptionKeyRequired) {
+			return fail(e)
+		}
+		if e != nil {
+			headerErr = e
+			continue
+		}
+		if s.cipher != nil && (c == nil || c.salt != s.cipher.salt) {
+			return fail(ErrCorrupt)
+		}
+		if a.Generation > s.anchor.Generation {
+			s.anchor, s.cipher = a, c
 		}
 	}
 	if s.anchor.Generation == 0 {
@@ -104,8 +124,12 @@ func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFil
 			return fail(e)
 		}
 		if !emptyData || n0 > walBankHeaderSize || n1 != 0 {
+			if headerErr != nil && len(key) != 0 {
+				return fail(headerErr)
+			}
 			return fail(fmt.Errorf("%w: missing WAL control record", ErrFormat))
 		}
+		a := walAnchor{Generation: 1, Base: 1, Bank: 0}
 		if n0 != 0 {
 			b := directio.Aligned(walBankHeaderSize)
 			n, err := s.banks[0].ReadAt(b, 0).Wait()
@@ -115,9 +139,43 @@ func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFil
 			if bytes.HasPrefix(b[:n], []byte("SOKVBK06")) {
 				return fail(ErrFormat)
 			}
+			// A crash between bank-header force and control publication reuses
+			// the original salt. Never turn an unreadable header into a new DB.
+			saved, c, err := openStorageHeader(b[:n], bankMagic, key)
+			if err != nil {
+				return fail(err)
+			}
+			if saved != a {
+				return fail(ErrCorrupt)
+			}
+			s.cipher = c
+		} else {
+			controlSize, err := s.control.Size()
+			if err != nil {
+				return fail(err)
+			}
+			if controlSize != 0 {
+				if headerErr != nil {
+					return fail(headerErr)
+				}
+				return fail(ErrCorrupt)
+			}
+			if len(key) != 0 {
+				var salt [32]byte
+				if _, err = rand.Read(salt[:]); err != nil {
+					return fail(err)
+				}
+				s.cipher, err = newPageCipher(key, salt)
+				if err != nil {
+					return fail(err)
+				}
+			}
 		}
-		a := walAnchor{Generation: 1, Base: 1, Bank: 0}
-		if err = writeAligned(s.banks[0], storageHeader(bankMagic, a), 0); err != nil {
+		header, err := s.header(bankMagic, a)
+		if err != nil {
+			return fail(err)
+		}
+		if err = writeAligned(s.banks[0], header, 0); err != nil {
 			return fail(err)
 		}
 		if err = s.banks[0].Sync(); err != nil {
@@ -135,15 +193,22 @@ func openWALFiles(engine *directio.Engine, path string, emptyData bool) (*walFil
 	if n != len(b) {
 		return fail(ErrCorrupt)
 	}
-	a, e := readStorageHeader(b, bankMagic)
-	if e != nil || a != s.anchor {
+	a, c, e := openStorageHeader(b, bankMagic, key)
+	if e != nil {
+		return fail(e)
+	}
+	if a != s.anchor || (s.cipher != nil && (c == nil || c.salt != s.cipher.salt)) {
 		return fail(fmt.Errorf("%w: WAL bank does not match control generation", ErrCorrupt))
 	}
 	return s, nil
 }
 func (s *walFiles) publish(a walAnchor) error {
 	slot := (a.Generation - 1) % 2
-	if err := writeAligned(s.control, storageHeader(controlMagic, a), int64(slot)*directio.Alignment); err != nil {
+	header, err := s.header(controlMagic, a)
+	if err != nil {
+		return err
+	}
+	if err := writeAligned(s.control, header, int64(slot)*directio.Alignment); err != nil {
 		return err
 	}
 	if err := s.control.Sync(); err != nil {

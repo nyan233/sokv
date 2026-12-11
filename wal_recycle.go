@@ -57,7 +57,11 @@ func (db *DB) rotateWAL(keep uint64, hook func(string), shutdown bool) error {
 	if err := dest.Truncate(0); err != nil {
 		return err
 	}
-	if err := writeAligned(dest, storageHeader(bankMagic, a), 0); err != nil {
+	header, err := files.header(bankMagic, a)
+	if err != nil {
+		return err
+	}
+	if err := writeAligned(dest, header, 0); err != nil {
 		return err
 	}
 	copied := int64(0)
