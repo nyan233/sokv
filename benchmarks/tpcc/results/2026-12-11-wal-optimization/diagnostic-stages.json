@@ -1,0 +1,36 @@
+[
+  {
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-wal-optimization-results-20261211/tpcc-lazy-adaptive",
+      "run",
+      "-backend",
+      "sokv",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-wal-optimization-results-20261211/diagnostic-c8-db",
+      "-clients",
+      "8",
+      "-warmup",
+      "5s",
+      "-duration",
+      "30s",
+      "-profile-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-wal-optimization-results-20261211/diagnostic-c8-profile"
+    ],
+    "exit_code": 0,
+    "seconds": 35.378609125
+  },
+  {
+    "command": [
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-wal-optimization-results-20261211/tpcc-lazy-adaptive",
+      "validate",
+      "-backend",
+      "sokv",
+      "-dir",
+      "/Users/rainstorm/GitRepo/github.com/zbh255/sokv-wal-optimization-results-20261211/diagnostic-c8-db",
+      "-clients",
+      "8"
+    ],
+    "exit_code": 0,
+    "seconds": 2.6771810830000007
+  }
+]

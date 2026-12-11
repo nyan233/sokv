@@ -1,0 +1,47 @@
+File: tpcc-lazy-adaptive
+Type: delay
+Time: 2026-12-11 19:25:37 CST
+Showing nodes accounting for 3239.69ms, 99.93% of 3242.05ms total
+Dropped 395 nodes (cum <= 16.21ms)
+Showing top 40 nodes out of 63
+      flat  flat%   sum%        cum   cum%
+ 2915.10ms 89.92% 89.92%  2927.54ms 90.30%  sync.(*RWMutex).Unlock
+         0     0% 89.92%  2292.15ms 70.70%  github.com/nyan233/sokv/internal/directio.(*File).Sync
+         0     0% 89.92%  2291.94ms 70.69%  github.com/nyan233/sokv/internal/directio.(*File).Sync.deferwrap1
+         0     0% 89.92%  1864.06ms 57.50%  github.com/nyan233/sokv.(*wal).run
+         0     0% 89.92%  1863.72ms 57.49%  github.com/nyan233/sokv.openWAL.gowrap1
+         0     0% 89.92%  1100.32ms 33.94%  github.com/nyan233/sokv.(*DB).background
+         0     0% 89.92%  1100.12ms 33.93%  github.com/nyan233/sokv.openDatabase.gowrap2
+         0     0% 89.92%   692.34ms 21.36%  github.com/nyan233/sokv.(*DB).Vacuum
+         0     0% 89.92%   456.18ms 14.07%  github.com/nyan233/sokv.(*bufferPool).flushPages
+         0     0% 89.92%   448.53ms 13.83%  github.com/nyan233/sokv.(*DB).vacuumCheckpoint
+         0     0% 89.92%   448.53ms 13.83%  github.com/nyan233/sokv.(*DB).vacuumCheckpoint.deferwrap1
+  243.32ms  7.51% 97.42%   243.78ms  7.52%  sync.(*Mutex).Unlock (partial-inline)
+         0     0% 97.42%   194.48ms  6.00%  github.com/nyan233/sokv/benchmarks/tpcc.runPhase.func1
+         0     0% 97.42%   194.36ms  5.99%  github.com/nyan233/sokv/benchmarks/tpcc.retryRequest
+         0     0% 97.42%   194.27ms  5.99%  github.com/nyan233/sokv/benchmarks/tpcc.ExecuteResult
+         0     0% 97.42%   174.63ms  5.39%  github.com/nyan233/sokv.(*DB).rotateOnline (inline)
+         0     0% 97.42%   174.63ms  5.39%  github.com/nyan233/sokv.(*DB).rotateWAL
+         0     0% 97.42%   164.79ms  5.08%  runtime.deferreturn
+         0     0% 97.42%   120.05ms  3.70%  github.com/nyan233/sokv.(*DB).rotateWAL.func2
+         0     0% 97.42%   120.05ms  3.70%  github.com/nyan233/sokv.(*DB).rotateWAL.func2.deferwrap1
+         0     0% 97.42%    95.45ms  2.94%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*Store).Begin
+         0     0% 97.42%    95.45ms  2.94%  main.(*diagnosticStore).Begin
+         0     0% 97.42%    89.66ms  2.77%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.Open.OnceValues[go.shape.*uint8,go.shape.interface { Error string }].func6
+         0     0% 97.42%    89.66ms  2.77%  sync.(*Once).Do
+         0     0% 97.42%    89.66ms  2.77%  sync.(*Once).doSlow
+         0     0% 97.42%    54.06ms  1.67%  database/sql.withLock
+         0     0% 97.42%    49.89ms  1.54%  database/sql.(*Tx).Commit
+         0     0% 97.42%    49.89ms  1.54%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).Commit
+         0     0% 97.42%    49.89ms  1.54%  main.(*diagnosticTx).Commit
+         0     0% 97.42%    49.24ms  1.52%  github.com/nyan233/sokv/sql.(*transaction).finish
+         0     0% 97.42%    49.23ms  1.52%  database/sql.(*Tx).Commit.func1
+         0     0% 97.42%    49.23ms  1.52%  github.com/nyan233/sokv/sql.(*transaction).Commit
+         0     0% 97.42%    49.21ms  1.52%  github.com/nyan233/sokv.(*Transaction).Commit
+         0     0% 97.42%    48.20ms  1.49%  github.com/nyan233/sokv.(*bufferPool).flush (inline)
+   43.83ms  1.35% 98.77%    43.83ms  1.35%  runtime.unlock
+         0     0% 98.77%    40.15ms  1.24%  github.com/nyan233/sokv/internal/directio.(*darwinEngine).run.func1
+         0     0% 98.77%    40.15ms  1.24%  github.com/nyan233/sokv/internal/directio.runDarwinQueue
+         0     0% 98.77%    38.77ms  1.20%  github.com/nyan233/sokv/internal/directio.(*scheduler).next
+         0     0% 98.77%    37.70ms  1.16%  database/sql.(*DB).retry
+   37.44ms  1.15% 99.93%    37.44ms  1.15%  sync.(*RWMutex).RUnlock

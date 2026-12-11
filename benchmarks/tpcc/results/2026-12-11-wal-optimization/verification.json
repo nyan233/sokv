@@ -1,0 +1,9 @@
+{
+  "samples": 27,
+  "successful_stages": 57,
+  "commits": 381182,
+  "expected_aborts": 1633,
+  "unexpected_errors": 0,
+  "pool_waits": 0,
+  "binary_source_seed_hashes_match": true
+}

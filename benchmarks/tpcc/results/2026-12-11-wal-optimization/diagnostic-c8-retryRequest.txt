@@ -1,0 +1,29 @@
+Total: 677.34s
+ROUTINE ======================== github.com/nyan233/sokv/benchmarks/tpcc.retryRequest in /Users/rainstorm/GitRepo/github.com/zbh255/sokv-tpcc-sqlite/benchmarks/tpcc/runner.go
+         0       267s (flat, cum) 39.42% of Total
+         .          .    133:func retryRequest(ctx context.Context, store Store, request Request, limit int, m *sample) error {
+         .          .    134:	for retries := 0; ; retries++ {
+         .          .    135:		m.Attempts++
+         .     71.85s    136:		outcome, err := ExecuteResult(ctx, store, request)
+         .          .    137:		switch {
+         .          .    138:		case err == nil:
+         .          .    139:			m.Commits++
+         .          .    140:			m.DeliveredOrders += outcome.DeliveredOrders
+         .          .    141:			return nil
+         .          .    142:		case errors.Is(err, ErrInvalidItem):
+         .          .    143:			m.ExpectedAborts++
+         .          .    144:			return nil
+         .          .    145:		case store.Retryable(err):
+         .          .    146:			m.Conflicts++
+         .          .    147:			if retries == limit {
+         .          .    148:				return fmt.Errorf("retry limit exhausted after %d retries: %w", limit, err)
+         .          .    149:			}
+         .          .    150:			// Jitter derives from the stable request ID so a retry never advances
+         .          .    151:			// the client's input stream. Bound backoff during prolonged contention.
+         .          .    152:			delay := time.Duration(1<<min(retries, 7))*50*time.Microsecond + time.Duration((request.HistoryKey>>32)%117)*time.Microsecond
+         .    195.15s    153:			select {
+         .          .    154:			case <-time.After(delay):
+         .          .    155:				m.Retries++
+         .          .    156:			case <-ctx.Done():
+         .          .    157:				return ctx.Err()
+         .          .    158:			}

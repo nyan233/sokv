@@ -1,0 +1,246 @@
+diff --git a/engine.go b/engine.go
+index 95ae08b..b88909a 100644
+--- a/engine.go
++++ b/engine.go
+@@ -36,7 +36,9 @@ type Config struct {
+ 	// BufferPoolPages optionally caps this file within its instance's shared
+ 	// budget. Zero permits the full instance budget; no pages are reserved.
+ 	// Configure InstanceConfig.BufferPoolPages to change the total budget.
+-	BufferPoolPages  int
++	BufferPoolPages int
++	// GroupCommitDelay bounds the collection window when multiple transactions
++	// have started shared writes. A lone writer skips the intentional delay.
+ 	GroupCommitDelay time.Duration
+ 	FlushInterval    time.Duration
+ 	// VacuumInterval defaults to one minute; a negative value disables automatic reclamation.
+@@ -276,17 +278,8 @@ func (db *DB) BeginWithOptions(ctx context.Context, options TransactionOptions)
+ 	db.readers[epoch] = snapshot
+ 	db.stateMu.Unlock()
+ 	tx := &Transaction{db: db, id: id, ctx: ctx, readOnly: readOnly, snapshot: snapshot, epoch: epoch, concurrency: options.Concurrency}
+-	if !readOnly && options.Concurrency == Pessimistic {
+-		lsn, e := db.wal.add(logRecord{Kind: logBegin, Tx: id})
+-		if e != nil {
+-			db.leaveRead(epoch)
+-			db.active.Done()
+-			db.poison(e)
+-			return nil, e
+-		}
+-		tx.last = lsn
+-		db.setLast(id, lsn)
+-	}
++	// Snapshot and lock ordering start now; the undo chain starts only when a
++	// validated operation is about to materialize its first shared version.
+ 	return tx, nil
+ }
+ 
+diff --git a/optimistic.go b/optimistic.go
+index 0ce861a..779c318 100644
+--- a/optimistic.go
++++ b/optimistic.go
+@@ -86,9 +86,6 @@ func (tx *Transaction) prepareOptimistic() error {
+ 	if len(tx.pending) == 0 {
+ 		return tx.check()
+ 	}
+-	if err := tx.startLog(); err != nil {
+-		return err
+-	}
+ 	for _, key := range ordered {
+ 		write, ok := tx.pending[key]
+ 		if !ok {
+@@ -107,20 +104,3 @@ func (tx *Transaction) prepareOptimistic() error {
+ 	}
+ 	return nil
+ }
+-
+-// A private write set has nothing to undo and need not pin WAL. Start the ARIES
+-// chain only after validation, before any shared version can be materialized.
+-func (tx *Transaction) startLog() error {
+-	tx.db.checkpointMu.RLock()
+-	defer tx.db.checkpointMu.RUnlock()
+-	if err := tx.check(); err != nil {
+-		return err
+-	}
+-	lsn, err := tx.db.wal.add(logRecord{Kind: logBegin, Tx: tx.id})
+-	if err != nil {
+-		return tx.fail(err)
+-	}
+-	tx.last = lsn
+-	tx.db.setLast(tx.id, lsn)
+-	return nil
+-}
+diff --git a/sql/execute.go b/sql/execute.go
+index 32c8442..519c716 100644
+--- a/sql/execute.go
++++ b/sql/execute.go
+@@ -175,7 +175,9 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, table *sokv.Bucket, s
+ 				continue
+ 			}
+ 		}
+-		_, exists, err := table.Get(key)
++		// Reserve the primary key before changing any secondary index. This
++		// also validates an absent key against the transaction's Begin snapshot.
++		_, exists, err := table.GetForUpdate(key)
+ 		if err != nil {
+ 			return result{}, err
+ 		}
+@@ -589,6 +591,12 @@ func (v *vm) update() error {
+ 		if err := v.ctx.Err(); err != nil {
+ 			return err
+ 		}
++		// WHERE has already selected this row from our Begin snapshot. Lock
++		// and validate it before evaluating assignments or changing indexes,
++		// so an already-conflicting row does not create index work to undo.
++		if _, _, err := v.table.GetForUpdate(row.key); err != nil {
++			return err
++		}
+ 		updated := slices.Clone(row.values)
+ 		for i, a := range v.p.set {
+ 			value, err := (evaluation{schema: v.schema, row: row.values, args: v.args}).eval(a.expr)
+@@ -609,7 +617,7 @@ func (v *vm) update() error {
+ 			return err
+ 		}
+ 		if !bytes.Equal(key, row.key) {
+-			_, exists, err := v.table.Get(key)
++			_, exists, err := v.table.GetForUpdate(key)
+ 			if err != nil {
+ 				return err
+ 			}
+@@ -640,6 +648,9 @@ func (v *vm) delete() error {
+ 		if err := v.ctx.Err(); err != nil {
+ 			return err
+ 		}
++		if _, _, err := v.table.GetForUpdate(row.key); err != nil {
++			return err
++		}
+ 		if err := changeIndexes(indexes, row, storedRow{}); err != nil {
+ 			return err
+ 		}
+diff --git a/transactions.go b/transactions.go
+index c09f2fb..393694b 100644
+--- a/transactions.go
++++ b/transactions.go
+@@ -313,6 +313,9 @@ func (tx *Transaction) apply(tree *blinkTree, key []byte, write pendingWrite, ch
+ 	if write.deleted && old.kind == entryMissing {
+ 		return old, nil
+ 	}
++	if err := tx.startLog(); err != nil {
++		return treeEntry{}, err
++	}
+ 	next, err := tree.writeVersion(tx.id, head, write.value, write.kind, write.deleted)
+ 	if err != nil {
+ 		return treeEntry{}, tx.fail(err)
+@@ -391,6 +394,25 @@ func (tx *Transaction) scanValues(bucket *Bucket, start, end []byte, kind entryK
+ 	}
+ 	return tx.overlay(tree.meta, out, start, end, kind), nil
+ }
++
++// startLog is called with tx.mu and the operation checkpoint barrier held,
++// after validation and before writing any version carrying this transaction ID.
++// Publishing First under the same barrier prevents WAL recycling from losing
++// the beginning of the undo chain. Unmodified transactions need no such chain.
++func (tx *Transaction) startLog() error {
++	if tx.last != 0 {
++		return nil
++	}
++	lsn, err := tx.db.wal.add(logRecord{Kind: logBegin, Tx: tx.id})
++	if err != nil {
++		return tx.fail(err)
++	}
++	tx.last = lsn
++	tx.db.setLast(tx.id, lsn)
++	tx.db.wal.writers.Add(1)
++	return nil
++}
++
+ func (tx *Transaction) Commit() error {
+ 	tx.mu.Lock()
+ 	defer tx.mu.Unlock()
+@@ -408,10 +430,10 @@ func (tx *Transaction) Commit() error {
+ 		if err := tx.prepareOptimistic(); err != nil {
+ 			return errors.Join(err, tx.rollback())
+ 		}
+-		if tx.last == 0 {
+-			tx.finish("committed", 0)
+-			return nil
+-		}
++	}
++	if tx.last == 0 {
++		tx.finish("committed", 0)
++		return nil
+ 	}
+ 	tx.db.checkpointMu.RLock()
+ 	if e := tx.check(); e != nil {
+@@ -457,6 +479,9 @@ func (tx *Transaction) finish(state string, stamp uint64) {
+ 	}
+ 	delete(tx.db.readers, tx.epoch)
+ 	tx.db.stateMu.Unlock()
++	if !tx.readOnly && tx.last != 0 {
++		tx.db.wal.writers.Add(-1)
++	}
+ 	tx.closed = true
+ 	tx.pending = nil
+ 	tx.protected = nil
+diff --git a/vacuum.go b/vacuum.go
+index 425b5f7..5721749 100644
+--- a/vacuum.go
++++ b/vacuum.go
+@@ -354,7 +354,7 @@ func (db *DB) vacuumCheckpoint() (uint64, error) {
+ 		}
+ 		if s.Last == 0 {
+ 			continue
+-		} // Read-only or still-private optimistic transaction: no undo chain.
++		} // No shared version materialized: there is no undo chain to retain.
+ 		if s.First == 0 || s.First > s.Last {
+ 			return 0, ErrCorrupt
+ 		}
+diff --git a/vacuum_test.go b/vacuum_test.go
+index f1ebdf6..1c6f651 100644
+--- a/vacuum_test.go
++++ b/vacuum_test.go
+@@ -100,10 +100,14 @@ func TestVacuumRetainsActiveUndoAndCommittedPredecessor(t *testing.T) {
+ 	must(t, tx.Commit())
+ 	reader := beginTest(t, db, true)
+ 	writer := beginTest(t, db, false)
+-	begin := writer.last
+ 	for i := range 5 {
+ 		putTest(t, writer, []byte("key"), []byte(fmt.Sprint(i)))
+ 	}
++	// BEGIN is now emitted by the first materialized update, not Begin().
++	begin := db.status(writer.id).First
++	if begin == 0 {
++		t.Fatal("materialized writer has no undo-chain start")
++	}
+ 	_, _, e := writer.Delete([]byte("key"))
+ 	must(t, e)
+ 	putTest(t, writer, []byte("new"), []byte("uncommitted"))
+diff --git a/wal.go b/wal.go
+index 6697aaa..a99ccf7 100644
+--- a/wal.go
++++ b/wal.go
+@@ -9,6 +9,7 @@ import (
+ 	"hash/crc32"
+ 	"io"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/nyan233/sokv/internal/directio"
+@@ -156,6 +157,7 @@ type wal struct {
+ 	stop          chan struct{}
+ 	done          chan struct{}
+ 	delay         time.Duration
++	writers       atomic.Int64 // transactions with materialized undo chains
+ 	syncs         uint64
+ }
+ 
+@@ -474,7 +476,9 @@ func (w *wal) run() {
+ 			return
+ 		case <-w.wake:
+ 		}
+-		if w.delay > 0 {
++		// A lone materialized writer has no peer commit to collect. Requests
++		// arriving during I/O still join the following force without a timer.
++		if w.delay > 0 && w.writers.Load() > 1 {
+ 			timer := time.NewTimer(w.delay)
+ 			select {
+ 			case <-timer.C:

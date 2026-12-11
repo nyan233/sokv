@@ -1,0 +1,48 @@
+File: tpcc-lazy-adaptive
+Type: cpu
+Time: 2026-12-11 19:25:02 CST
+Duration: 35.17s, Total samples = 29.05s (82.61%)
+Showing nodes accounting for 20.38s, 70.15% of 29.05s total
+Dropped 420 nodes (cum <= 0.15s)
+Showing top 40 nodes out of 174
+      flat  flat%   sum%        cum   cum%
+     0.01s 0.034% 0.034%     13.69s 47.13%  runtime.systemstack
+         0     0% 0.034%     11.54s 39.72%  runtime.wakep
+         0     0% 0.034%     11.52s 39.66%  runtime.semawakeup
+    11.51s 39.62% 39.66%     11.51s 39.62%  runtime.pthread_cond_signal
+         0     0% 39.66%     11.49s 39.55%  runtime.notewakeup
+         0     0% 39.66%     11.49s 39.55%  runtime.startm
+         0     0% 39.66%      5.86s 20.17%  runtime.newproc.func1
+         0     0% 39.66%      5.34s 18.38%  runtime.ready
+         0     0% 39.66%      5.23s 18.00%  runtime.mcall
+         0     0% 39.66%      5.20s 17.90%  runtime.schedule
+         0     0% 39.66%      4.88s 16.80%  runtime.findRunnable
+         0     0% 39.66%      4.23s 14.56%  runtime.readyWithTime.goready.func1
+         0     0% 39.66%      3.87s 13.32%  github.com/nyan233/sokv/internal/directio.(*darwinEngine).run.func1
+     0.01s 0.034% 39.69%      3.87s 13.32%  github.com/nyan233/sokv/internal/directio.runDarwinQueue
+     3.82s 13.15% 52.84%      3.83s 13.18%  syscall.Syscall
+         0     0% 52.84%      3.67s 12.63%  runtime.goexit0
+         0     0% 52.84%      3.34s 11.50%  github.com/nyan233/sokv/benchmarks/tpcc.retryRequest
+         0     0% 52.84%      3.34s 11.50%  github.com/nyan233/sokv/benchmarks/tpcc.runPhase.func1
+         0     0% 52.84%      3.23s 11.12%  github.com/nyan233/sokv/benchmarks/tpcc.ExecuteResult
+         0     0% 52.84%      3.04s 10.46%  database/sql.(*DB).retry
+         0     0% 52.84%      2.90s  9.98%  github.com/nyan233/sokv/sql.(*connection).run
+         0     0% 52.84%      2.82s  9.71%  github.com/nyan233/sokv/sql.execute
+         0     0% 52.84%      2.78s  9.57%  github.com/nyan233/sokv.(*bufferPool).logPage
+     2.60s  8.95% 61.79%      2.60s  8.95%  runtime.pthread_cond_wait
+         0     0% 61.79%      2.60s  8.95%  runtime.semasleep
+         0     0% 61.79%      2.59s  8.92%  runtime.stopm
+         0     0% 61.79%      2.58s  8.88%  runtime.mPark (inline)
+         0     0% 61.79%      2.58s  8.88%  runtime.notesleep
+     2.39s  8.23% 70.02%      2.39s  8.23%  runtime.usleep
+         0     0% 70.02%      2.37s  8.16%  github.com/nyan233/sokv.(*DB).background
+         0     0% 70.02%      2.30s  7.92%  github.com/nyan233/sokv.(*DB).Vacuum
+         0     0% 70.02%      2.15s  7.40%  github.com/nyan233/sokv/benchmarks/tpcc/sqladapter.(*transaction).write
+     0.01s 0.034% 70.05%      2.14s  7.37%  database/sql.(*Stmt).ExecContext
+         0     0% 70.05%      2.13s  7.33%  database/sql.(*Stmt).ExecContext.func1
+     0.01s 0.034% 70.09%      2.13s  7.33%  database/sql.resultFromStatement
+         0     0% 70.09%      2.09s  7.19%  database/sql.ctxDriverStmtExec
+         0     0% 70.09%      2.09s  7.19%  github.com/nyan233/sokv/sql.(*prepared).ExecContext
+     0.02s 0.069% 70.15%      1.90s  6.54%  github.com/nyan233/sokv.(*DB).pruneTree
+         0     0% 70.15%      1.90s  6.54%  github.com/nyan233/sokv.(*DB).pruneVersions
+         0     0% 70.15%      1.77s  6.09%  github.com/nyan233/sokv.(*Transaction).writeEntry
