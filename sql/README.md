@@ -65,6 +65,8 @@ func example() error {
 
 底层 KV 可以由 `sokv.Open` 或自建的 `Instance.Open` 打开。同一实例下的文件 DB、SQL 连接和表共享缓存总预算；替换策略在 Instance 创建时确定。`sokvsql.NewInstance` 默认 CLOCK，`sokv.NewInstance` 默认 S3-FIFO，均尊重显式配置；SQL Connector 借用文件 DB，沿用实例策略，不拥有或修改实例。先关闭 SQL 连接池，再关闭文件 DB 或整个实例，见[实例与文件数据库](../docs/kv-guide.md#实例与文件数据库)。
 
+使用加密库时，在 `instance.Open` 的 `sokv.Config` 中设置 `EncryptionKey: key`（32 字节随机原始密钥），然后照常创建 Connector。表、索引、表结构和自增计数器随底层页/WAL 一起加密。[使用方法与限制](../docs/page-cipher.md)。
+
 ## GORM
 
 适配包位于 `github.com/nyan233/sokv/sql/gorm`，可复用已有 SQL 连接池：

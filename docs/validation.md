@@ -176,3 +176,11 @@ Crash/recovery tests cover rollback after STEAL, partial CLR undo, interrupted B
 The compression test checks exact full-image round trips for sparse and random data, 4 KiB WAL alignment and an 8 KiB sparse page represented by one 4 KiB log frame. This verifies encoded size/correctness, not NVMe throughput. No v04 device-throughput or tail-latency claim is made. Earlier benchmark smoke runs belonged to the pre-v04 implementation.
 
 Linux/Windows native tests are defined in CI but were not run or observed from this machine. No physical power-cut or device-cache-fault validation was performed. The implementation worktree is `/private/tmp/sokv-blink-aries-mvcc`, branch `codex/blink-aries-mvcc`; main and its existing uncommitted files were not modified. Test artifacts are retained; no repository files or old test databases are deleted.
+
+## Optional page encryption (2026-12-11)
+
+On `codex/page-cipher`, based on the retained single-file maintenance work: full root `go test ./... -race -count=1` passed (37.941 s; directio 1.644 s). The SQL module including GORM and benchmark commands passed (SQL 14.869 s, GORM 3.165 s); root and SQL `go vet ./...` passed. macOS arm64 `CGO_ENABLED=0` encrypted tests passed. Root/SQL cross-builds for Linux arm64 and Windows amd64 passed without cgo; these are compile checks, not native runtime validation.
+
+New tests exercise full-capacity page authentication, encrypted packed-WAL random reads, wrong-key/non-mutating failed opens, interrupted encrypted bootstrap, concurrent Buckets/eviction/MVCC/overflow/rollback, eleven subprocess crash boundaries with repeated reopen, and page/WAL/control tampering. SQL validates tables, indexes, sequences and rollback through the existing Connector. Test artifacts are retained. [Design and recovery limits](page-cipher.md) · [Performance samples](../benchmarks/page-cipher/README.md).
+
+An additional targeted race test passed (1.927 s) for two independently keyed DBs and one plaintext DB sharing a 48-page Instance budget. The five-sample encrypted/plain write comparison measured +3.5% median commit time, +13.7% median read time with misses, and essentially unchanged hot reads in the longer follow-up; these small-cache macOS results are workload-specific.

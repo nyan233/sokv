@@ -180,3 +180,7 @@ go-ycsb 的 sokv / bbolt / Badger / Pebble 独立测试模块见 [benchmarks/ycs
 首轮布局/缓存优化实测与复现命令见 [docs/nvme-optimization-results.md](nvme-optimization-results.md)；macOS 本地数字不代表 Linux NVMe 性能。
 
 设计不变量和源资料见 [存储设计](storage-design.md)。
+
+## 页加密
+
+`Open` / `Instance.Open` 的 `Config.EncryptionKey` 可设置 32 字节随机原始密钥；每次重开提供同一密钥。数据页、WAL 和恢复锚点都加密，缓存命中读保持原路径。不给密钥时使用原明文格式，已有明文库不会自动转换。[示例、密钥使用上限、错误类型与恢复限制](page-cipher.md)。

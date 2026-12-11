@@ -195,3 +195,7 @@ The [paper-to-implementation map](blink-write-paper-review.md) records adopted i
 - [Apple aio_suspend: completion list and timeout](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/aio_suspend.2.html)
 - [Microsoft IOCP: shared handles and completion semantics](https://learn.microsoft.com/en-us/windows/win32/fileio/i-o-completion-ports)
 - [Microsoft overlapped I/O: per-operation completion events](https://learn.microsoft.com/en-us/windows/win32/sync/synchronization-and-overlapped-input-and-output)
+
+## 可选页加密（2026-12-11）
+
+AES-256-GCM 接入 pager、WAL 块和控制头，不改变逻辑页容量、WAL-before-data 顺序和直接 I/O 对齐要求。加密后仍走同一 ARIES、Bucket 和共享 Buffer Pool 路径。密钥分离、布局、随机 nonce 使用上限、认证失败和 torn-tail 取舍见[页加密设计](page-cipher.md)。

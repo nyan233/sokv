@@ -105,7 +105,24 @@ func writeBuckets(ctx context.Context, db *sokv.DB) error {
 
 Bucket 句柄只在所属事务内有效，新事务需要重新打开。普通键与子 Bucket 不能同名。[完整用法与事务语义](docs/buckets.md)。
 
+## 页加密
+
+打开时提供 32 字节随机原始密钥，即可启用 AES-256-GCM，数据页和 WAL 一起加密：
+
+```go
+// key 从应用自己的密钥存储读取；重开必须使用相同密钥。
+db, err := sokv.Open(sokv.Config{
+    RootDir: "data", Name: "private", EncryptionKey: key,
+})
+if err != nil { return err }
+defer db.Close()
+```
+
+SQL / GORM 直接复用这个 DB。省略密钥则使用原明文格式；当前不支持原地转换或在线换钥，也不兼容 SQLite 加密文件。[密钥使用限制、格式与恢复说明](docs/page-cipher.md)。
+
 ## Benchmark
+
+**页加密开销**：M1 Pro / macOS，五轮中位数，32 页缓存的小库对照中，开启 AES-256-GCM 后，16 行持久化提交耗时约增加 3.5%，含缺页读取增加约 13.7%，热缓存读基本持平。[条件、波动和原始样本](benchmarks/page-cipher/README.md)。
 
 **Buffer Pool**：KV 默认 S3-FIFO；SQL 可通过 `sokvsql.NewInstance` 使用默认 CLOCK。同一 Instance 的文件和 Bucket 共用页预算与缓存管理器。1,000 Bucket、1–2 GiB 缓存的拆锁实验没有带来一致的写入提升，已撤回。[实测与限制](benchmarks/bucket-pools/README.md) · [策略对照](benchmarks/buffer-aging/README.md)。
 
