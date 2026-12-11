@@ -175,7 +175,9 @@ func insertRows(ctx context.Context, tx *sokv.Transaction, table *sokv.Bucket, s
 				continue
 			}
 		}
-		_, exists, err := table.Get(key)
+		// Reserve the primary key before changing any secondary index. This
+		// also validates an absent key against the transaction's Begin snapshot.
+		_, exists, err := table.GetForUpdate(key)
 		if err != nil {
 			return result{}, err
 		}
@@ -589,6 +591,12 @@ func (v *vm) update() error {
 		if err := v.ctx.Err(); err != nil {
 			return err
 		}
+		// WHERE has already selected this row from our Begin snapshot. Lock
+		// and validate it before evaluating assignments or changing indexes,
+		// so an already-conflicting row does not create index work to undo.
+		if _, _, err := v.table.GetForUpdate(row.key); err != nil {
+			return err
+		}
 		updated := slices.Clone(row.values)
 		for i, a := range v.p.set {
 			value, err := (evaluation{schema: v.schema, row: row.values, args: v.args}).eval(a.expr)
@@ -609,7 +617,7 @@ func (v *vm) update() error {
 			return err
 		}
 		if !bytes.Equal(key, row.key) {
-			_, exists, err := v.table.Get(key)
+			_, exists, err := v.table.GetForUpdate(key)
 			if err != nil {
 				return err
 			}
@@ -638,6 +646,9 @@ func (v *vm) delete() error {
 	}
 	for _, row := range v.rows {
 		if err := v.ctx.Err(); err != nil {
+			return err
+		}
+		if _, _, err := v.table.GetForUpdate(row.key); err != nil {
 			return err
 		}
 		if err := changeIndexes(indexes, row, storedRow{}); err != nil {
