@@ -1,0 +1,108 @@
+{
+  "backend": "sokv",
+  "command": "validate",
+  "command_seconds": 3.215740959,
+  "digest": "6a8f470c98e00bd48a97e1e82456caa1c62f6d02d9521a105d0d39e3a4a28a62",
+  "engine_stats_before_close": {
+    "reader_pool": {
+      "MaxOpenConnections": 8,
+      "OpenConnections": 1,
+      "InUse": 0,
+      "Idle": 1,
+      "WaitCount": 0,
+      "WaitDuration": 0,
+      "MaxIdleClosed": 0,
+      "MaxIdleTimeClosed": 0,
+      "MaxLifetimeClosed": 0
+    },
+    "sokv": {
+      "FreePages": 1,
+      "WALBytes": 299008,
+      "WALGeneration": 11,
+      "FirstLSN": 3084081,
+      "LastLSN": 3084084,
+      "CachedPages": 16384,
+      "BufferCapacity": 16384,
+      "CacheHits": 683307,
+      "CacheMisses": 28927,
+      "Evictions": 12543,
+      "TreeSplits": 0,
+      "LogRecords": 4,
+      "DurableLSN": 3084084,
+      "LogSyncs": 1,
+      "DirtyPages": 0,
+      "DemandFlushes": 0,
+      "DirtyEvictionWaits": 0
+    },
+    "writer_pool": {
+      "MaxOpenConnections": 8,
+      "OpenConnections": 1,
+      "InUse": 0,
+      "Idle": 1,
+      "WaitCount": 0,
+      "WaitDuration": 0,
+      "MaxIdleClosed": 0,
+      "MaxIdleTimeClosed": 0,
+      "MaxLifetimeClosed": 0
+    }
+  },
+  "file_bytes_after_close": {
+    ".control": 8192,
+    ".data": 192233472,
+    ".wal": 0,
+    ".wal.alt": 172032
+  },
+  "invariants_checked": [
+    "typed_rows_and_primary_keys",
+    "entity_counts_and_references",
+    "warehouse_district_history_totals",
+    "customer_balances_and_counters",
+    "order_ids_and_pending_queue",
+    "order_lines_carriers_and_supply",
+    "stock_totals"
+  ],
+  "rows": {
+    "customer": 30000,
+    "district": 10,
+    "history": 37504,
+    "item": 100000,
+    "new_order": 9490,
+    "order_line": 378049,
+    "orders": 37720,
+    "stock": 100000,
+    "warehouse": 1
+  },
+  "scale": {
+    "warehouses": 1,
+    "items": 100000,
+    "districts": 10,
+    "customers": 3000,
+    "pending_orders": 900
+  },
+  "seed": 1,
+  "settings": {
+    "batch": 256,
+    "cache_pages": 16384,
+    "duration_seconds": 30,
+    "engine": {
+      "backend": "sokv",
+      "buffer_policy": "CLOCK",
+      "cache_budget_bytes": 134217728,
+      "durability": "native synchronous direct writes; F_FULLFSYNC on Darwin",
+      "encryption": false,
+      "io_workers": 10,
+      "maintenance": "engine defaults: 100ms flush, 1min vacuum, 64MiB WAL trigger",
+      "page_bytes": 8192,
+      "reader_connections": 8,
+      "requested_queue_depth": 256,
+      "writer_connections": 8
+    },
+    "engine_maintenance": "defaults",
+    "gomaxprocs": 8,
+    "io_workers": 0,
+    "max_retries": 1000,
+    "operations_per_client": 0,
+    "queue_depth": 256,
+    "run_id": 1
+  }
+}

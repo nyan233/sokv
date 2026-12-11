@@ -1,0 +1,212 @@
+[
+  {
+    "variant": "baseline",
+    "clients": 1,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 164.0559349012026,
+      "min": 162.1011063113033,
+      "max": 175.2324106817103
+    },
+    "committed_new_orders_per_minute": {
+      "median": 4394.712518635425,
+      "min": 4339.583436153324,
+      "max": 4736.524561479381
+    },
+    "p50_ms": {
+      "median": 5.237834,
+      "min": 5.051292,
+      "max": 5.629541
+    },
+    "p95_ms": {
+      "median": 10.894958,
+      "min": 9.954041,
+      "max": 11.034709
+    },
+    "p99_ms": {
+      "median": 18.716542,
+      "min": 18.0355,
+      "max": 23.002167
+    },
+    "retries": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    }
+  },
+  {
+    "variant": "early-row-lock",
+    "clients": 1,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 164.03150290032477,
+      "min": 160.02390692506603,
+      "max": 183.09431479335964
+    },
+    "committed_new_orders_per_minute": {
+      "median": 4387.951034708139,
+      "min": 4342.744185225339,
+      "max": 4912.847452647602
+    },
+    "p50_ms": {
+      "median": 5.131417,
+      "min": 5.014042,
+      "max": 5.131958
+    },
+    "p95_ms": {
+      "median": 10.955042,
+      "min": 9.022,
+      "max": 11.312833
+    },
+    "p99_ms": {
+      "median": 23.130209,
+      "min": 16.785167,
+      "max": 24.130583
+    },
+    "retries": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    }
+  },
+  {
+    "variant": "baseline",
+    "clients": 4,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 237.9486378460882,
+      "min": 235.81210302994225,
+      "max": 241.28718927179855
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6372.285512576401,
+      "min": 6296.988021550037,
+      "max": 6536.395487046706
+    },
+    "p50_ms": {
+      "median": 8.777208,
+      "min": 8.366833,
+      "max": 8.908208
+    },
+    "p95_ms": {
+      "median": 51.988417,
+      "min": 48.977,
+      "max": 55.77375
+    },
+    "p99_ms": {
+      "median": 193.092541,
+      "min": 192.9505,
+      "max": 197.87475
+    },
+    "retries": {
+      "median": 13910,
+      "min": 13763,
+      "max": 14000
+    }
+  },
+  {
+    "variant": "early-row-lock",
+    "clients": 4,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 238.98058296652425,
+      "min": 212.86346139215883,
+      "max": 245.85705008953522
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6466.219830786108,
+      "min": 5664.697044890181,
+      "max": 6595.400716126047
+    },
+    "p50_ms": {
+      "median": 8.795542,
+      "min": 8.779584,
+      "max": 9.870625
+    },
+    "p95_ms": {
+      "median": 51.109625,
+      "min": 49.801667,
+      "max": 57.592459
+    },
+    "p99_ms": {
+      "median": 202.785708,
+      "min": 179.883208,
+      "max": 222.950125
+    },
+    "retries": {
+      "median": 13837,
+      "min": 12543,
+      "max": 14023
+    }
+  },
+  {
+    "variant": "baseline",
+    "clients": 8,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 237.68526097246158,
+      "min": 212.98075968532368,
+      "max": 247.23642603075297
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6400.524527615573,
+      "min": 5622.971855251719,
+      "max": 6641.814763951155
+    },
+    "p50_ms": {
+      "median": 8.941541,
+      "min": 8.599583,
+      "max": 9.894958
+    },
+    "p95_ms": {
+      "median": 109.990167,
+      "min": 69.156875,
+      "max": 126.06725
+    },
+    "p99_ms": {
+      "median": 662.109208,
+      "min": 642.833833,
+      "max": 728.042792
+    },
+    "retries": {
+      "median": 31953,
+      "min": 28912,
+      "max": 32898
+    }
+  },
+  {
+    "variant": "early-row-lock",
+    "clients": 8,
+    "samples": 3,
+    "commits_per_second": {
+      "median": 235.78052312063826,
+      "min": 231.4787886528096,
+      "max": 243.8289845312904
+    },
+    "committed_new_orders_per_minute": {
+      "median": 6225.564511368314,
+      "min": 6211.932752358021,
+      "max": 6557.263399117586
+    },
+    "p50_ms": {
+      "median": 8.940875,
+      "min": 8.865333,
+      "max": 8.954333
+    },
+    "p95_ms": {
+      "median": 111.33675,
+      "min": 75.251083,
+      "max": 122.989667
+    },
+    "p99_ms": {
+      "median": 652.985042,
+      "min": 651.994333,
+      "max": 674.008708
+    },
+    "retries": {
+      "median": 32062,
+      "min": 31860,
+      "max": 32719
+    }
+  }
+]
