@@ -1,0 +1,45 @@
+{
+  "utc": "2026-12-11T07:25:43.764398+00:00",
+  "branch": "codex/page-cipher",
+  "base": "b7486a62ed944444d0c7035c09c2fcb34f22b216",
+  "go": "go version go1.25.0 darwin/arm64",
+  "cpu": "Apple M1 Pro",
+  "CGO_ENABLED": "0",
+  "commands": {
+    "micro.txt": [
+      "go",
+      "test",
+      ".",
+      "-run=^$",
+      "-bench=^BenchmarkPageCipher$",
+      "-benchmem",
+      "-benchtime=300ms",
+      "-count=5",
+      "-cpu=8"
+    ],
+    "integration.txt": [
+      "go",
+      "test",
+      ".",
+      "-run=^$",
+      "-bench=^BenchmarkEncryption$",
+      "-benchmem",
+      "-benchtime=2000x",
+      "-count=5",
+      "-cpu=8",
+      "-timeout=300s"
+    ],
+    "read-hit-long.txt": [
+      "go",
+      "test",
+      ".",
+      "-run=^$",
+      "-bench=^BenchmarkEncryption/(plain|aes256gcm)/read-hit$",
+      "-benchmem",
+      "-benchtime=1000000x",
+      "-count=5",
+      "-cpu=8",
+      "-timeout=120s"
+    ]
+  }
+}

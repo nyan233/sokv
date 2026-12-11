@@ -1,0 +1,46 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkEncryption/plain/read-hit-8         	 1000000	       460.7 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-4207764895
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-4165420627
+BenchmarkEncryption/plain/read-hit-8         	 1000000	       469.4 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1109639651
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-932086339
+BenchmarkEncryption/plain/read-hit-8         	 1000000	       463.9 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1371408432
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3035592616
+BenchmarkEncryption/plain/read-hit-8         	 1000000	       475.3 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-287886683
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-220273053
+BenchmarkEncryption/plain/read-hit-8         	 1000000	       465.0 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2904284465
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2673143575
+BenchmarkEncryption/aes256gcm/read-hit-8     	 1000000	       458.0 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1137045640
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1355512432
+BenchmarkEncryption/aes256gcm/read-hit-8     	 1000000	       458.8 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-421881104
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1786326800
+BenchmarkEncryption/aes256gcm/read-hit-8     	 1000000	       464.5 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-286030431
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3490386374
+BenchmarkEncryption/aes256gcm/read-hit-8     	 1000000	       468.5 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3827931712
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3084440200
+BenchmarkEncryption/aes256gcm/read-hit-8     	 1000000	       466.9 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2944646116
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1944177930
+PASS
+ok  	github.com/nyan233/sokv	14.699s

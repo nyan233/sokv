@@ -1,0 +1,126 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkEncryption/plain/write16-8         	    2000	   6218658 ns/op	  818381 B/op	     538 allocs/op
+--- BENCH: BenchmarkEncryption/plain/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1352198027
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-738253612
+BenchmarkEncryption/plain/write16-8         	    2000	   6361522 ns/op	  814822 B/op	     538 allocs/op
+--- BENCH: BenchmarkEncryption/plain/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1750538482
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3101687233
+BenchmarkEncryption/plain/write16-8         	    2000	   6114648 ns/op	  814277 B/op	     538 allocs/op
+--- BENCH: BenchmarkEncryption/plain/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3227744285
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2509740737
+BenchmarkEncryption/plain/write16-8         	    2000	   6386752 ns/op	  817509 B/op	     538 allocs/op
+--- BENCH: BenchmarkEncryption/plain/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2943149828
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-475899136
+BenchmarkEncryption/plain/write16-8         	    2000	   6424072 ns/op	  817595 B/op	     538 allocs/op
+--- BENCH: BenchmarkEncryption/plain/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2993879313
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3832050758
+BenchmarkEncryption/plain/read-miss-8       	    2000	     75092 ns/op	    9143 B/op	      13 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1893763177
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3588682625
+BenchmarkEncryption/plain/read-miss-8       	    2000	     85583 ns/op	    9137 B/op	      13 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3278946695
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2815761005
+BenchmarkEncryption/plain/read-miss-8       	    2000	     79435 ns/op	    9162 B/op	      13 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1856264684
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2286256518
+BenchmarkEncryption/plain/read-miss-8       	    2000	     81035 ns/op	    9182 B/op	      14 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-114364337
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-947784127
+BenchmarkEncryption/plain/read-miss-8       	    2000	    111327 ns/op	    9189 B/op	      14 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3954029943
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1243065375
+BenchmarkEncryption/plain/read-hit-8        	    2000	       515.9 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-926495497
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-454292908
+BenchmarkEncryption/plain/read-hit-8        	    2000	       467.6 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2151150972
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2885961834
+BenchmarkEncryption/plain/read-hit-8        	    2000	       624.7 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3988139876
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1178404157
+BenchmarkEncryption/plain/read-hit-8        	    2000	       446.6 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2072294205
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1893007506
+BenchmarkEncryption/plain/read-hit-8        	    2000	       434.8 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/plain/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-4215375951
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2386430699
+BenchmarkEncryption/aes256gcm/write16-8     	    2000	   6624311 ns/op	  818089 B/op	     542 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1762041438
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-944054107
+BenchmarkEncryption/aes256gcm/write16-8     	    2000	   6573203 ns/op	  809207 B/op	     542 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3006954849
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1303347289
+BenchmarkEncryption/aes256gcm/write16-8     	    2000	   6260335 ns/op	  811650 B/op	     542 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-774748319
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-4240551078
+BenchmarkEncryption/aes256gcm/write16-8     	    2000	   6895221 ns/op	  812786 B/op	     542 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3532095787
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-528817511
+BenchmarkEncryption/aes256gcm/write16-8     	    2000	   6584736 ns/op	  813907 B/op	     542 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/write16-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3665587623
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2031499103
+BenchmarkEncryption/aes256gcm/read-miss-8   	    2000	     92113 ns/op	    9178 B/op	      14 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1896968954
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2796630006
+BenchmarkEncryption/aes256gcm/read-miss-8   	    2000	     84882 ns/op	    9203 B/op	      15 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2703127745
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-579610639
+BenchmarkEncryption/aes256gcm/read-miss-8   	    2000	     85187 ns/op	    9204 B/op	      15 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-963607711
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1415934706
+BenchmarkEncryption/aes256gcm/read-miss-8   	    2000	     95014 ns/op	    9198 B/op	      15 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-4042669038
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2043614557
+BenchmarkEncryption/aes256gcm/read-miss-8   	    2000	     96707 ns/op	    9196 B/op	      15 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-miss-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3849232150
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-974633451
+BenchmarkEncryption/aes256gcm/read-hit-8    	    2000	       454.0 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3569956295
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-2582286860
+BenchmarkEncryption/aes256gcm/read-hit-8    	    2000	      1066 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1862962655
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-253134423
+BenchmarkEncryption/aes256gcm/read-hit-8    	    2000	       739.1 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-1277944152
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3401015895
+BenchmarkEncryption/aes256gcm/read-hit-8    	    2000	       593.2 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3485734524
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-424256265
+BenchmarkEncryption/aes256gcm/read-hit-8    	    2000	       466.1 ns/op	     256 B/op	       1 allocs/op
+--- BENCH: BenchmarkEncryption/aes256gcm/read-hit-8
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3636306644
+    page_cipher_benchmark_test.go:44: artifacts: /var/folders/9n/5rz6jf412tn2jszgr1cry7yr0000gn/T/sokv-test-3795319105
+PASS
+ok  	github.com/nyan233/sokv	161.638s

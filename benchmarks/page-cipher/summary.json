@@ -1,0 +1,128 @@
+{
+  "micro.txt": {
+    "BenchmarkPageCipher/seal-8": {
+      "ns_per_op": [
+        3137.0,
+        3112.0,
+        3182.0,
+        3121.0,
+        3126.0
+      ],
+      "median_ns": 3126.0,
+      "min_ns": 3112.0,
+      "max_ns": 3182.0
+    },
+    "BenchmarkPageCipher/open-8": {
+      "ns_per_op": [
+        2657.0,
+        2657.0,
+        2656.0,
+        2837.0,
+        2657.0
+      ],
+      "median_ns": 2657.0,
+      "min_ns": 2656.0,
+      "max_ns": 2837.0
+    }
+  },
+  "integration.txt": {
+    "BenchmarkEncryption/plain/write16-8": {
+      "ns_per_op": [
+        6218658.0,
+        6361522.0,
+        6114648.0,
+        6386752.0,
+        6424072.0
+      ],
+      "median_ns": 6361522.0,
+      "min_ns": 6114648.0,
+      "max_ns": 6424072.0
+    },
+    "BenchmarkEncryption/plain/read-miss-8": {
+      "ns_per_op": [
+        75092.0,
+        85583.0,
+        79435.0,
+        81035.0,
+        111327.0
+      ],
+      "median_ns": 81035.0,
+      "min_ns": 75092.0,
+      "max_ns": 111327.0
+    },
+    "BenchmarkEncryption/plain/read-hit-8": {
+      "ns_per_op": [
+        515.9,
+        467.6,
+        624.7,
+        446.6,
+        434.8
+      ],
+      "median_ns": 467.6,
+      "min_ns": 434.8,
+      "max_ns": 624.7
+    },
+    "BenchmarkEncryption/aes256gcm/write16-8": {
+      "ns_per_op": [
+        6624311.0,
+        6573203.0,
+        6260335.0,
+        6895221.0,
+        6584736.0
+      ],
+      "median_ns": 6584736.0,
+      "min_ns": 6260335.0,
+      "max_ns": 6895221.0
+    },
+    "BenchmarkEncryption/aes256gcm/read-miss-8": {
+      "ns_per_op": [
+        92113.0,
+        84882.0,
+        85187.0,
+        95014.0,
+        96707.0
+      ],
+      "median_ns": 92113.0,
+      "min_ns": 84882.0,
+      "max_ns": 96707.0
+    },
+    "BenchmarkEncryption/aes256gcm/read-hit-8": {
+      "ns_per_op": [
+        454.0,
+        1066.0,
+        739.1,
+        593.2,
+        466.1
+      ],
+      "median_ns": 593.2,
+      "min_ns": 454.0,
+      "max_ns": 1066.0
+    }
+  },
+  "read-hit-long.txt": {
+    "BenchmarkEncryption/plain/read-hit-8": {
+      "ns_per_op": [
+        460.7,
+        469.4,
+        463.9,
+        475.3,
+        465.0
+      ],
+      "median_ns": 465.0,
+      "min_ns": 460.7,
+      "max_ns": 475.3
+    },
+    "BenchmarkEncryption/aes256gcm/read-hit-8": {
+      "ns_per_op": [
+        458.0,
+        458.8,
+        464.5,
+        468.5,
+        466.9
+      ],
+      "median_ns": 464.5,
+      "min_ns": 458.0,
+      "max_ns": 468.5
+    }
+  }
+}

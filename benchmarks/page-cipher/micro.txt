@@ -1,0 +1,16 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/nyan233/sokv
+cpu: Apple M1 Pro
+BenchmarkPageCipher/seal-8         	  114116	      3137 ns/op	2611.59 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/seal-8         	  115297	      3112 ns/op	2632.37 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/seal-8         	  115334	      3182 ns/op	2574.70 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/seal-8         	  116846	      3121 ns/op	2624.52 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/seal-8         	  115779	      3126 ns/op	2620.67 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/open-8         	  134662	      2657 ns/op	3083.50 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/open-8         	  135571	      2657 ns/op	3082.89 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/open-8         	  135546	      2656 ns/op	3083.89 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/open-8         	  136107	      2837 ns/op	2887.39 MB/s	      16 B/op	       1 allocs/op
+BenchmarkPageCipher/open-8         	  133004	      2657 ns/op	3083.33 MB/s	      16 B/op	       1 allocs/op
+PASS
+ok  	github.com/nyan233/sokv	4.520s
