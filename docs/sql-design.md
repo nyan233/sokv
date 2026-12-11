@@ -114,6 +114,8 @@ INSERT 中省略主键、`NULL`、裸 `DEFAULT` 或整数 `0` 都触发生成。
 - `LevelDefault` 和 `LevelSnapshot` 均映射到 sokv 的 Begin 快照，事务能读到自己的未提交写入。支持 `ReadOnly`。其他隔离级别返回 `ErrUnsupported`，不会静默降级。
 - 普通 SELECT 通过 MVCC 读取 Begin 时的表结构、行和索引，其他事务可以同时修改或重建表及索引。
 - **DML 共享表结构保护**：同一张表的不同记录可以并发写。普通 DML 不再锁定或重写 catalog，只对实际写入的行键、索引键使用底层悲观锁。SELECT 仍直接读取 MVCC 快照。
+- **未修改事务快速结束**：底层在首次物化版本前建立 WAL 链。事务只读过或锁过记录、删除的键不存在，或首次修改前已冲突时，提交／回滚无需事务 WAL 同步；已有实际修改的事务继续遵循原有持久化与恢复协议。[实现与性能取舍](wal-lazy-begin-results.md)。
+- **先锁行再修改索引**：INSERT 在检查主键时锁定该键（包含尚不存在的键）；UPDATE/DELETE 先按 Begin 快照筛选目标行，再锁定并验证该行，随后执行赋值及二级索引修改。修改主键还会锁定目标主键。行锁持续到事务提交或回滚；WHERE 未匹配的行不会额外获取排他行锁。这里仍然读取 Begin 快照，不能把加锁读取当作 MySQL 式的最新版本读取；如果目标行在 Begin 后被其他事务提交修改，仍返回 `sokv.ErrConflict`。
 - **自增计数器**：自增表 INSERT 和修改主键的 UPDATE 另外锁定该表计数器 key，同表这些操作的并发受到限制；见[自增主键](#自增主键)。
 - **DDL 独占保护**：DROP TABLE、CREATE/DROP INDEX 独占表 Bucket 及其子树的写权限，持续到事务结束；与已有写事务冲突时返回 `sokv.ErrConflict`，读事务继续。DDL 若发现 Begin 后该表有其他已提交写入，也返回冲突，防止索引回填漏行。旧快照的 DML 同样不能跨越已提交的 DDL。
 - 行/索引键等待沿用 KV 的 wait-die 策略，支持 context 取消；Bucket 保护和共享转独占直接返回冲突。调用方决定是否另开事务，库不会自动重放业务逻辑。

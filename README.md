@@ -122,6 +122,20 @@ SQL / GORM 直接复用这个 DB。省略密钥则使用原明文格式；当前
 
 ## Benchmark
 
+**与 SQLite 的 SQL 事务对比**：TPC-C 派生负载，完整单仓库、9 张表、初始 59.9 万行，三轮成功事务/s 中位数：
+
+| 并发客户端 | sokv/sql | SQLite |
+| ---: | ---: | ---: |
+| 1 | 176.3 | 236.4 |
+| 4 | 236.3 | 224.8 |
+| 8 | 231.9 | 205.0 |
+
+M1 Pro / macOS，8 KiB 页、128 MiB 页缓存配置预算，每轮预热 10 秒、测量 60 秒；保留完整持久化和默认后台维护。18 个样本均通过重开业务校验。SQLite 单客户端更快；sokv 并发吞吐中位数略高、总体 p99 较低，但 p50/p95 较高，吞吐范围存在重叠。这不是官方 TPC-C 分数。[延迟、范围、配置差异与原始结果](docs/tpcc-sqlite-results.md) · [复现方法](benchmarks/tpcc/README.md)。
+
+SQL 提前获取行锁的独立对照：原版已经支持行锁；调整加锁顺序后，1／4／8 客户端吞吐中位数变化均在 1% 以内，未见稳定的 TPC-C 提速。[行为修正与成对测试](docs/sql-row-lock-results.md)。
+
+**后续 WAL 优化**：同负载的三版本、27 个样本对照中，最终版 1／4／8 客户端为 **189.0／280.3／291.6 TPS**，比同期原版提高 3.1%／21.2%／22.1%。并发 p99 改善，但 8 客户端 p95 从 97.8 增至 140.9 ms，重试次数增加。[实现、取舍与原始结果](docs/wal-lazy-begin-results.md)。
+
 **页加密开销**：M1 Pro / macOS，五轮中位数，32 页缓存的小库对照中，开启 AES-256-GCM 后，16 行持久化提交耗时约增加 3.5%，含缺页读取增加约 13.7%，热缓存读基本持平。[条件、波动和原始样本](benchmarks/page-cipher/README.md)。
 
 **Buffer Pool**：KV 默认 S3-FIFO；SQL 可通过 `sokvsql.NewInstance` 使用默认 CLOCK。同一 Instance 的文件和 Bucket 共用页预算与缓存管理器。1,000 Bucket、1–2 GiB 缓存的拆锁实验没有带来一致的写入提升，已撤回。[实测与限制](benchmarks/bucket-pools/README.md) · [策略对照](benchmarks/buffer-aging/README.md)。

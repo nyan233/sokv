@@ -147,6 +147,10 @@ ORDER BY order_count DESC, u.id
 
 ## Benchmark
 
+TPC-C 派生负载：提前锁定主记录再处理索引，修复了行已冲突时仍先等待索引的情况；1／4／8 客户端各三轮对照未见稳定吞吐提升。[行锁范围、验证与原始结果](../docs/sql-row-lock-results.md)。
+
+后续延迟 BEGIN 和组提交调度优化：27 个样本对照，4／8 客户端吞吐中位数提高约 21%／22%，p99 降低约 44%／51%；8 客户端 p95 增加约 44%，重试次数增加。[完整结果与取舍](../docs/wal-lazy-begin-results.md)。
+
 ORDER BY/LIMIT：同样 20,000 行、取 50 行，优化前后中位数：主键倒序 **74.152 ms → 39.833 μs**，复合索引倒序 **107.178 ms → 65.450 μs**；无索引 Top-N **77.194 ms → 63.700 ms**。M1 Pro / macOS，3 × 20 次；索引场景的收益包含减少工作集后的缓存命中改善。[完整条件与原始结果](../benchmarks/sql-order/README.md)
 
 IN 多点查找：10,000 行表查询 8 个主键，M1 Pro / macOS，3 次中位数，`IN` 为 **9.902 μs**，等价 OR 扫描为 **11.403 ms**。这是访问路径对照，不是整体数据库提速。[条件和原始结果](../benchmarks/sql-gorm/README.md)
