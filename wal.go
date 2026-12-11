@@ -351,16 +351,15 @@ func (w *wal) append(size int, build func(uint64) (logRecord, error)) (uint64, e
 // and random-access metadata never contain reservations or holes.
 func (w *wal) publishLocked(r logRecord, b []byte) {
 	var block *logBlock
-	if n := len(w.pending); n != 0 && logBlockHeaderSize+len(w.pending[n-1].data)+len(b) <= targetLogBlockSize {
+	if n := len(w.pending); n != 0 && logBlockHeaderSize+w.pending[n-1].used+len(b) <= targetLogBlockSize {
 		block = w.pending[n-1]
 		w.nextOffset -= int64(block.size())
 	} else {
 		block = &logBlock{offset: w.nextOffset, first: r.LSN}
 		w.pending = append(w.pending, block)
 	}
-	w.index.append(r, logLocation{offset: block.offset, length: len(b), within: logBlockHeaderSize + len(block.data)})
-	block.data = append(block.data, b...)
-	block.count++
+	w.index.append(r, logLocation{offset: block.offset, length: len(b), within: logBlockHeaderSize + block.used})
+	block.append(b)
 	w.nextOffset += int64(block.size())
 	w.last = r.LSN
 }

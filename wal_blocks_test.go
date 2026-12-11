@@ -16,10 +16,10 @@ func TestPackedWALRandomAccessAndTornSuccessor(t *testing.T) {
 	must(t, err)
 	anchor := walAnchor{Base: 1, Generation: 1}
 	must(t, writeAligned(f, storageHeader(bankMagic, anchor), 0))
-	block := logBlock{first: 1, count: 40}
+	block := logBlock{first: 1}
 	for i := range 40 {
 		r := logRecord{Kind: logUpdate, LSN: uint64(i + 1), Tx: 7, Key: bytes.Repeat([]byte{byte(i)}, 173), Data: []byte{byte(i + 1)}}
-		block.data = append(block.data, encodeRecord(r)...)
+		block.append(encodeRecord(r))
 	}
 	encoded := directio.Aligned(block.size())
 	block.encode(encoded)

@@ -21,20 +21,30 @@ type logBlock struct {
 	offset int64
 	first  uint64
 	count  uint32
-	data   []byte
+	used   int
+	parts  [][]byte // immutable encoded records, copied only by the I/O writer
+}
+
+func (b *logBlock) append(record []byte) {
+	b.parts = append(b.parts, record)
+	b.used += len(record)
+	b.count++
 }
 
 func alignLog(n int) int {
 	return (n + directio.Alignment - 1) / directio.Alignment * directio.Alignment
 }
-func (b *logBlock) size() int { return alignLog(logBlockHeaderSize + len(b.data)) }
+func (b *logBlock) size() int { return alignLog(logBlockHeaderSize + b.used) }
 func (b *logBlock) encode(dst []byte) {
 	copy(dst, walBlockMagic)
 	binary.LittleEndian.PutUint32(dst[12:], uint32(len(dst)))
-	binary.LittleEndian.PutUint32(dst[16:], uint32(len(b.data)))
+	binary.LittleEndian.PutUint32(dst[16:], uint32(b.used))
 	binary.LittleEndian.PutUint32(dst[20:], b.count)
 	binary.LittleEndian.PutUint64(dst[24:], b.first)
-	copy(dst[logBlockHeaderSize:], b.data)
+	pos := logBlockHeaderSize
+	for _, part := range b.parts {
+		pos += copy(dst[pos:], part)
+	}
 	binary.LittleEndian.PutUint32(dst[8:], crc32.Checksum(dst[12:], checksumTable))
 }
 
@@ -76,7 +86,8 @@ func decodeLogBlock(b []byte) ([]logRecord, []int, error) {
 
 // Single-record framing is also used by recovery fixtures and offline tools.
 func encodeLog(r logRecord) []byte {
-	b := logBlock{first: r.LSN, count: 1, data: encodeRecord(r)}
+	b := logBlock{first: r.LSN}
+	b.append(encodeRecord(r))
 	data := directio.Aligned(b.size())
 	b.encode(data)
 	return data
